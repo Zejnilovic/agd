@@ -42,7 +42,7 @@ $ agd check --latest
 No problems: 2 packs, 3 files.
 ```
 
-Without tags, there are no release notes, and every commit to the default branch reaches a project on its next `agd update --latest`. Each project still records the commit in `.agd.lock` and reviews the change with `git diff`. You can [start tagging](updates.md#follow-a-source-without-releases) at any time; a plain `agd update` then moves to the latest release.
+Without tags, there are no release notes, and every commit to the default branch reaches a project on its next `agd update --latest`. Each project still records the commit in `.agd.lock` and reviews the change with `git diff`. You can [start tagging](updates.md#follow-a-source-without-releases) at any time; a plain `agd update` then moves to the latest release once it has the project's commit.
 
 ## Projects that stay on the skills CLI
 

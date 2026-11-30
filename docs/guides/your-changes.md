@@ -59,7 +59,7 @@ When the source changes a file you edited, `agd status` says a newer version is 
 agd diff .claude/skills/implementation/SKILL.md
 ```
 
-It shows your changes since the file was installed, then the source's changes up to its latest release.
+It shows your changes since the file was installed, then the source's changes up to the release a plain `agd update` would move to.
 
 **Merge the source's changes into yours:**
 
@@ -67,7 +67,7 @@ It shows your changes since the file was installed, then the source's changes up
 agd merge .claude/skills/implementation/SKILL.md
 ```
 
-agd merges the file the way git merges branches, and records it as at the latest release, with your edits. Your model choice never conflicts. When both changed the same lines, agd writes conflict markers, exits with 1, and you resolve them as in any git merge:
+agd merges the file the way git merges branches, and records it as at that release, with your edits. Your model choice never conflicts. When both changed the same lines, agd writes conflict markers, exits with 1, and you resolve them as in any git merge:
 
 ```console
 $ agd merge .claude/skills/implementation/SKILL.md

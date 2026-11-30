@@ -34,7 +34,7 @@ agd update
 git diff
 ```
 
-`agd update` moves every source to its latest release, and prints what it changed. Review it with `git diff`, run your checks, and commit the changes with `.agd.lock`.
+`agd update` moves every source to its latest release, except a [pinned](#pin-a-source) one, and prints what it changed. Review it with `git diff`, run your checks, and commit the changes with `.agd.lock`.
 
 When a release changes the default model of an agent whose model you chose, the update keeps yours and says so:
 

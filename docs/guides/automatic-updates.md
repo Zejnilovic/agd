@@ -20,6 +20,8 @@ A source you follow with `--latest` is never due, so the action doesn't move it:
 
 The action's [README](https://github.com/Zejnilovic/agd-action#readme) lists its inputs, such as another branch name, and its outputs. With `mode: check`, it only tells you whether an update is due.
 
+To keep a source out of these updates, [pin it](updates.md#pin-a-source): `agd pin <source>`, then commit `.agd.lock`. The action skips it from the release that runs agd 0.5.3.
+
 ## Which agd it runs
 
 Each release of the action pins one agd release, and agd's own release moves it: a new agd patch release makes a patch release of the action, a minor one a minor release. A new agd major version, which may need manual steps in projects, comes as a new major version of the action, so `@v1` never jumps a major.

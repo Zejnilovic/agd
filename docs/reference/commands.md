@@ -88,7 +88,7 @@ Removes a pack. Files you changed stay, as project files. Refuses while another 
 agd diff <path>
 ```
 
-Shows your changes to an installed file since it was installed, then the source's changes to it up to its latest release.
+Shows your changes to an installed file since it was installed, then the source's changes to it up to the release a plain `update` would move to.
 
 ## merge
 
