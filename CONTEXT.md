@@ -46,8 +46,9 @@ flowchart LR
 
 ## Contracts
 
+- Where a plain update goes (`newest`): a pinned source (`pinned`, set by `agd pin`) and a commit install that the latest release doesn't have (`against_release` is `has` or `apart`, by `git merge-base --is-ancestor` against the tag's commit) stay; otherwise the latest release. `status`, `diff` and `merge` use the same rule, and `status --check` doesn't count those as due, so agd-action leaves them. `write_lock` keeps the lock's `pin` lines unless `$tmp/lock.pins` exists, and drops a pin whose source is gone.
 - `--latest` (`tip_commit`): the newest commit on the source's default branch, recorded as a commit install, so it needs no new lock line and no tracking state. `refresh` doesn't move a bare clone's `HEAD`, so `tip_commit` asks the source with `git ls-remote --symref`, unless `--offline`, to follow a renamed default branch. Not supporting the skills.sh layout (`skills/<name>/`) is a decision: such repositories get rewritten as sources (`docs/guides/from-skills-sh.md`).
-- `.agd.lock`: line format `agd-lock 1`, then `source <name> <url> <version>`, `commit <source> <sha>` (the commit behind an installed release's tag, none for a commit install), `pack <source> <pack>`, `file <source> <path> <blob>` lines. Written only by `write_lock()`. Readers pick lines by their first word, so older agd reads newer lines and drops them on rewrite.
+- `.agd.lock`: line format `agd-lock 1`, then `source <name> <url> <version>`, `commit <source> <sha>` (the commit behind an installed release's tag, none for a commit install), `pin <source>` (since 0.5.3; older agd drops it on rewrite), `pack <source> <pack>`, `file <source> <path> <blob>` lines. Written only by `write_lock()`. Readers pick lines by their first word, so older agd reads newer lines and drops them on rewrite.
 - `.agd-ignore` (and the older `.agentic-defaults-ignore`): paths agd must not install or update.
 - Source layout and `packs.txt` syntax.
 - The release file names `agd`, `SHA256SUMS`, `agd-<version>.tar.gz`, and the `install.sh` URL, which users copy into scripts.

@@ -20,10 +20,11 @@ file agentic-defaults .claude/agents/architect.md 5d5bd7379bfe89bbd35c527f7930bf
 | `agd-lock 1` | The format's version. |
 | `source <name> <url> <version>` | A source, and its installed release, or the full SHA of its installed commit. |
 | `commit <source> <sha>` | The commit a release's tag pointed at when it was installed, so agd can tell when the tag moves. None for a source installed at a commit. |
+| `pin <source>` | A [pinned](commands.md#pin-unpin) source, which a plain `agd update` leaves where it is. |
 | `pack <source> <pack>` | An installed pack. |
 | `file <source> <path> <blob>` | An installed file, and the git blob hash of the content agd installed. |
 
-agd sorts the lines, so changes to the lock read well in a review. A lock from agd before 0.4.0 has no `commit` lines; agd adds them the next time it writes the lock. Older agd still reads a lock with them, but drops them when it rewrites the lock.
+agd sorts the lines, so changes to the lock read well in a review. A lock from agd before 0.4.0 has no `commit` lines; agd adds them the next time it writes the lock. Older agd still reads a lock with them, but drops them when it rewrites the lock. The same goes for `pin` lines, new in 0.5.3: agd before it updates a pinned source, and drops the pin.
 
 ## .agd-ignore
 

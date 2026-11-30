@@ -49,7 +49,13 @@ agd update --to 0.2.0          # a release, newer or older than yours
 agd update --to 3f2c1ab        # a commit, for example to try a change before its release
 ```
 
-With several sources, name the one to move, such as `agd update --to team-kit@1.3.0`; the others stay as they are. A project installed at a commit moves to the latest release with a plain `agd update`.
+With several sources, name the one to move, such as `agd update --to team-kit@1.3.0`; the others stay as they are. A project installed at a commit moves to the latest release with a plain `agd update`, but only when that release has the commit. When the commit already has the latest release, or neither has the other, as with a commit on another branch, it stays, and `status` and `update` say why:
+
+```console
+$ agd status
+agentic-defaults is installed at commit b87c050, which already has its latest release, 0.6.0.
+Nothing to do.
+```
 
 `--to` takes a release or a commit SHA, not a branch name.
 
@@ -78,7 +84,21 @@ Nothing to do.
 
 `agd status --check` doesn't count this as an update that's due, so a scheduled job should run `agd update --latest` and look at the changes.
 
-Once the source tags a release, a plain `agd update` moves to that release, which may be older than the commit you have.
+Once the source tags a release that has your commit, a plain `agd update` moves to that release.
+
+## Pin a source
+
+`agd pin` keeps a source where it is, at a release or a commit: a plain `agd update` leaves it, and `agd status --check` doesn't count a newer release as due, so [automatic updates](automatic-updates.md) leave it too.
+
+```console
+$ agd pin agentic-defaults
+Pinned agentic-defaults at 0.5.4: agd update leaves it there. agd update --to moves it, and it stays pinned; agd unpin agentic-defaults lets agd update follow releases again.
+$ agd status
+agentic-defaults is pinned at 0.5.4, and its latest release is 0.6.0: agd update --to 0.6.0 moves it, and agd unpin agentic-defaults lets agd update follow releases.
+Nothing to do.
+```
+
+Name the source as `agd source list` shows it, or as you gave it to `agd init`, such as `Zejnilovic/agentic-defaults`; with one source, `agd pin` alone pins it. `agd pin agentic-defaults@3f2c1ab` moves to a release or commit and pins it in one step. `agd update --to` and `agd update --latest` still move a pinned source, and it stays pinned. `agd unpin agentic-defaults` lets a plain `agd update` move it again. The pin is a line in `.agd.lock`, so commit it.
 
 ## When a release changes after you installed it
 

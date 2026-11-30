@@ -8,6 +8,8 @@ A bullet can end with the issues it touches: `(#12)` means this release fixes #1
 
 ## 0.5.3 (unreleased)
 
+- A plain `agd update` no longer goes back from a commit to an older release. A project installed at a commit, for example with `--latest`, moved to the latest release even when the commit already had it, and deleted every file added since. Now it moves only to a release that has the commit; otherwise it stays, and `status` and `update` say why. `agd status --check` no longer counts that as due, so the automatic-updates workflow doesn't propose it.
+- `agd pin <source>` keeps a source at its release or commit: a plain `agd update` and `agd status --check` leave it. `agd pin <source>@<version>` or `@<commit>` moves it there first, `agd update --to` and `--latest` still move it, and `agd unpin <source>` lets updates follow releases again. The pin is a `pin <source>` line in `.agd.lock`; agd before 0.5.3 drops it when it rewrites the lock. [Pin a source](https://zejnilovic.github.io/agd/guides/updates/#pin-a-source)
 - The [automatic-updates workflow](https://zejnilovic.github.io/agd/guides/automatic-updates/) is one step, `uses: Zejnilovic/agd-action@v1`, from the new GitHub Action [agd-action](https://github.com/Zejnilovic/agd-action). It does what the copied workflow did, signed commit included, and each agd release moves it to the new agd, so there's no version or checksum to bump by hand. Pin it to a commit and let Dependabot propose each new version, if you want to review them. Replace your copy of `agd-update.yml` with the new one.
 
 ## 0.5.2 (2026-11-16)

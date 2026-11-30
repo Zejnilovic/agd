@@ -53,9 +53,18 @@ Shows what `agd update` would do, file by file, and links the release notes of G
 agd update [--to [<source>@]<version>|<commit> | --latest [<source>]]
 ```
 
-Updates every source to its latest release, keeping the project parts of each file and leaving edited files alone. `--to` moves to the given release, newer or older, or to a commit; it doesn't take branch names. `--latest` moves to the newest commit on the source's default branch. When the project has several sources, `--to` names the one to move, as `<source>@<version>` or `<source>@<commit>`, `--latest` names it as `--latest <source>`, and the others stay as they are. In your home folder, it [leaves out](../guides/home.md#whats-different-in-your-home-folder) a file outside `.claude/`, or a `.claude/settings*` file, that a release adds, with a `skipped` line.
+Updates every source to its latest release, except a [pinned](#pin-unpin) source, and a source at a commit that the latest release doesn't have, keeping the project parts of each file and leaving edited files alone. `--to` moves to the given release, newer or older, or to a commit; it doesn't take branch names. `--latest` moves to the newest commit on the source's default branch. When the project has several sources, `--to` names the one to move, as `<source>@<version>` or `<source>@<commit>`, `--latest` names it as `--latest <source>`, and the others stay as they are. In your home folder, it [leaves out](../guides/home.md#whats-different-in-your-home-folder) a file outside `.claude/`, or a `.claude/settings*` file, that a release adds, with a `skipped` line.
 
 If an installed release's tag has moved to another commit since it was installed, `update` stops and shows the change, as do `status`, `add`, `remove`, `diff`, `merge` and `reset`. `--to <version>`, or `--to <source>@<version>` with several sources, accepts the release as it is now. See [When a release changes after you installed it](../guides/updates.md#when-a-release-changes-after-you-installed-it).
+
+## pin, unpin
+
+```text
+agd pin [<source>][@<version>|@<commit>]
+agd unpin [<source>]
+```
+
+`pin` keeps a source at its installed release or commit: a plain `update` leaves it, and `status --check` doesn't count it as due. The source is its name, or what `init` was given, such as an `owner/repo`; with one source it can be left out. `@` moves the source to that release or commit first, as `update --to` does. `update --to` and `update --latest` still move a pinned source, and it stays pinned. `unpin` lets a plain `update` move it to the latest release again. See [Pin a source](../guides/updates.md#pin-a-source).
 
 ## add
 
@@ -104,7 +113,7 @@ agd source list
 agd source remove <name>
 ```
 
-`list` shows each source with its version, URL and installed packs. `remove` removes a source and its files; files you changed stay, as project files. It refuses while another source's installed packs require the source.
+`list` shows each source with its version, URL and installed packs, and `pinned` after a pinned source. `remove` removes a source and its files; files you changed stay, as project files. It refuses while another source's installed packs require the source.
 
 ## uninstall
 

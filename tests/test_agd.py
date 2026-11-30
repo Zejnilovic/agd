@@ -1282,8 +1282,9 @@ class AgdRefTest(AgdCase):
         self.assertEqual(self.lock_lines("source"), [f"source agentic-defaults {self.source} 1.0.0"])
         self.assertIn("1.1.0 is available", self.agd("status").stdout)
 
-    def test_init_at_a_commit_records_its_sha_and_update_moves_to_the_latest_release(self):
+    def test_init_at_a_commit_records_its_sha_and_update_moves_to_a_newer_release(self):
         sha = self.commit("Rules from main.")
+        self.release("1.1.0")
         result = self.agd("init", f"{self.source}@{sha[:10]}")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Rules from main.", self.developer())
@@ -1291,11 +1292,40 @@ class AgdRefTest(AgdCase):
         status = self.agd("status")
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn(f"commit {sha[:7]}", status.stdout)
-        self.assertIn("latest release is 1.0.0", status.stdout)
+        self.assertIn("latest release is 1.1.0", status.stdout)
         result = self.agd("update")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Developer rules.", self.developer())
-        self.assertEqual(self.lock_lines("source"), [f"source source {self.source} 1.0.0"])
+        self.assertEqual(self.lock_lines("source"), [f"source source {self.source} 1.1.0"])
+
+    def test_a_commit_that_has_the_latest_release_stays(self):
+        sha = self.commit("Rules from main.")
+        self.assertEqual(self.agd("init", f"@{sha}").returncode, 0)
+        status = self.agd("status", "--check")
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertIn(f"commit {sha[:7]}, which already has its latest release, 1.0.0", status.stdout)
+        self.assertIn("Nothing to do", status.stdout)
+        result = self.agd("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Rules from main.", self.developer())
+        self.assertIn("0 removed", result.stdout)
+        self.assertEqual(self.lock_lines("source"), [f"source agentic-defaults {self.source} {sha}"])
+
+    def test_a_commit_apart_from_the_latest_release_stays_and_names_it(self):
+        run(["git", "checkout", "-q", "-b", "side"], self.source)
+        sha = self.commit("Rules from a side branch.")
+        run(["git", "checkout", "-q", "main"], self.source)
+        self.release("1.1.0")
+        self.assertEqual(self.agd("init", f"@{sha}").returncode, 0)
+        status = self.agd("status", "--check")
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertIn("its latest release, 1.1.0, doesn't have it: agd update --to 1.1.0 moves to the release",
+                      status.stdout)
+        result = self.agd("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Rules from a side branch.", self.developer())
+        self.assertIn("agd update --to 1.1.0", result.stdout)
+        self.assertEqual(self.lock_lines("source"), [f"source agentic-defaults {self.source} {sha}"])
 
     def test_update_to_a_commit_made_after_init(self):
         self.assertEqual(self.agd("init").returncode, 0)
@@ -1317,6 +1347,69 @@ class AgdRefTest(AgdCase):
                                 env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.lock_lines("source"), [f"source source {self.source.resolve()} 1.0.0"])
+
+
+class AgdPinTest(AgdCase):
+    """agd pin and unpin: a plain update leaves a pinned source where it is."""
+
+    DEV = ".claude/agents/developer.md"
+
+    def setUp(self):
+        super().setUp()
+        self.release("1.0.0")
+        self.assertEqual(self.agd("init").returncode, 0)
+        self.release("1.1.0", {self.DEV: self.KIT[self.DEV].replace("Developer rules.", "Rules of 1.1.")})
+
+    def source_version(self):
+        return self.lock_lines("source")[0].split()[-1]
+
+    def test_a_pinned_source_stays_on_update_and_status_has_nothing_due(self):
+        result = self.agd("pin", "agentic-defaults")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Pinned agentic-defaults at 1.0.0", result.stdout)
+        self.assertEqual(self.lock_lines("pin"), ["pin agentic-defaults"])
+        status = self.agd("status", "--check")
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertIn("agentic-defaults is pinned at 1.0.0, and its latest release is 1.1.0", status.stdout)
+        result = self.agd("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("agentic-defaults is pinned at 1.0.0", result.stdout)
+        self.assertEqual(self.source_version(), "1.0.0")
+        self.assertEqual(self.lock_lines("pin"), ["pin agentic-defaults"])
+
+    def test_pin_takes_the_source_as_given_to_init(self):
+        result = self.agd("pin", str(self.source))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.lock_lines("pin"), ["pin agentic-defaults"])
+
+    def test_pin_at_a_version_moves_and_pins(self):
+        result = self.agd("pin", "agentic-defaults@1.1.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Rules of 1.1.", (self.project / self.DEV).read_text())
+        self.assertEqual(self.source_version(), "1.1.0")
+        self.assertEqual(self.lock_lines("pin"), ["pin agentic-defaults"])
+
+    def test_update_to_moves_a_pinned_source_and_keeps_the_pin(self):
+        self.assertEqual(self.agd("pin").returncode, 0)
+        result = self.agd("update", "--to", "1.1.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.source_version(), "1.1.0")
+        self.assertEqual(self.lock_lines("pin"), ["pin agentic-defaults"])
+        self.assertIn("pinned", self.agd("source", "list").stdout)
+
+    def test_unpin_lets_update_follow_releases_again(self):
+        self.assertEqual(self.agd("pin", "agentic-defaults").returncode, 0)
+        result = self.agd("unpin", "agentic-defaults")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.lock_lines("pin"), [])
+        self.assertEqual(self.agd("update").returncode, 0)
+        self.assertEqual(self.source_version(), "1.1.0")
+
+    def test_pin_refuses_an_unknown_source(self):
+        for command in ("pin", "unpin"):
+            result = self.agd(command, "nothing-here")
+            self.assertEqual(result.returncode, 2, command)
+            self.assertIn("no source named nothing-here", result.stderr)
 
 
 class AgdUpdateTest(AgdCase):
