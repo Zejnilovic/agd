@@ -91,7 +91,7 @@ No Makefile yet; these are the real commands under the standard names.
 - Bash 3.2 (macOS) and Git Bash (Windows): no associative arrays, `mapfile` or `${var,,}`. Keep state in temporary files and line-based lists. The tests run the script with `/bin/bash` on macOS.
 - Only git and POSIX tools. Detect optional tools with `command -v`.
 - agd never runs code from a source. It only copies files.
-- Read-only commands (`status`, `diff`, `source list`, `feedback`, `check`) write nothing in the project; `check` writes nothing in the source either. Commands that delete a project's text (`reset`) ask first, and need `--yes` without a terminal.
+- Read-only commands (`status`, `diff`, `source list`, `feedback`, `check`, `verify`) write nothing in the project; `check` writes nothing in the source either. Commands that delete a project's text (`reset`) ask first, and need `--yes` without a terminal.
 - `install.sh` follows the same rules. Its tests fake GitHub too.
 
 ### Docs
@@ -107,7 +107,7 @@ Projects and sources depend on these. Changing one needs a major version, and a 
 - the lock format (`agd-lock 1` in `.agd.lock`) and the ignore file (`.agd-ignore`, plus reading `.agentic-defaults-ignore`),
 - the source layout: `v<major.minor.patch>` tags, `kit/` or the `root` in `packs.txt`, and `packs.txt` itself (`min-agd`, `pack ... requires ...`, `<source>:<pack>`),
 - the project parts: an agent's `model:` and `tools:` lines, and a closing `## This project` section.
-- what `Zejnilovic/agd-action` relies on: `agd status --check` exits 0 when nothing is due, 1 when an update is due and above 1 on an error, and `agd update` changes only the project's files.
+- what `Zejnilovic/agd-action` relies on: `agd status --check` exits 0 when nothing is due, 1 when an update is due and above 1 on an error; `agd update` changes only the project's files; `agd verify` prints each problem as `<error|warning> <kind> <path>[:<line>] <message>`, no other line starts with `error` or `warning`, and it exits 0 without an error, 1 with one and above 1 when it can't check.
 
 ### Versions and releases
 

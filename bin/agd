@@ -35,6 +35,11 @@
 #                             check a source before you release it: its packs.txt, paths, packs and
 #                             release tags, in the working tree; exits 1 on an error. Writes nothing.
 #                             --latest doesn't require a tag, for a source projects install with --latest
+#   verify [--base <commit>] [--strict]
+#                             report changes to kit files that no agd command made: kit text edited, the
+#                             lock edited, a file deleted; exits 1 on one. --base also warns about changes
+#                             since that commit to a "This project" section, the ignore file and the
+#                             sources; --strict makes them errors. Writes nothing. For pull request checks
 #   uninstall [--yes]         remove every source, its unchanged files and .agd.lock; asks whether to
 #                             delete each file you changed. --yes keeps them, as yours
 #   feedback [<note>]         report a problem with kit files to the source that owns them: opens a
@@ -59,7 +64,7 @@
 # Docs: https://zejnilovic.github.io/agd
 
 set -u
-version=0.5.3
+version=0.5.4
 default_name=agentic-defaults
 default_url=${AGD_SOURCE:-https://github.com/Zejnilovic/agentic-defaults.git}
 lock_file=.agd.lock
@@ -70,7 +75,7 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 die() { echo "agd: $*" >&2; exit 2; }
 count() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $2s"; fi; }
 
-dir=. named_dir=0 home=0 offline=0 command="" arg="" arg2="" with="" to="" to_latest=0 check=0 yes=0
+dir=. named_dir=0 home=0 offline=0 command="" arg="" arg2="" with="" to="" to_latest=0 check=0 yes=0 base="" strict=0
 # agd __complete, run by the completion scripts, reads its words in cmd_complete.
 [ "${1:-}" != __complete ] || command=__complete
 while [ "$command" != __complete ] && [ $# -gt 0 ]; do
@@ -84,6 +89,9 @@ while [ "$command" != __complete ] && [ $# -gt 0 ]; do
     --to=*) to=${1#--to=} ;;
     --latest) to_latest=1 ;;
     --check) check=1 ;;
+    --base) [ $# -ge 2 ] || die "--base needs a git commit, for example --base origin/main"; base=$2; shift ;;
+    --base=*) base=${1#--base=} ;;
+    --strict) strict=1 ;;
     --yes) yes=1 ;;
     --version) echo "agd $version"; exit 0 ;;
     -h|--help) usage; exit 0 ;;
@@ -131,6 +139,8 @@ cache_root=${AGD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/agd}
   || die "--latest works only with init, adopt, update and check"
 [ -z "$to" ] || [ "$to_latest" = 0 ] || die "--to and --latest both name where to go: use one"
 [ "$check" = 0 ] || [ "$command" = status ] || die "--check works only with status"
+[ -z "$base" ] || [ "$command" = verify ] || die "--base works only with verify"
+[ "$strict" = 0 ] || [ "$command" = verify ] || die "--strict works only with verify"
 [ "$yes" = 0 ] || [ "$command" = reset ] || [ "$command" = init ] || [ "$command" = uninstall ] ||
   die "--yes works only with init, reset and uninstall"
 
@@ -1659,6 +1669,124 @@ cmd_check() {
   fi
 }
 
+# agd verify prints one line per problem, "<error|warning> <kind> <path>[:<line>] <message>", for people and
+# for agd-action, which turns them into annotations; other lines start with other words. A contract.
+problem() { # <error|warning> <kind> <path[:line]> <message>
+  printf '%-7s %-7s %s %s\n' "$1" "$2" "$3" "$4"
+  if [ "$1" = error ]; then errors=$((errors + 1)); else warnings=$((warnings + 1)); fi
+}
+
+first_change() { # <old file> <new file>: the new file's first line that differs, or nothing when none does
+  diff "$1" "$2" | awk 'NR == 1 { sub(/^[0-9,]*[acd]/, ""); sub(/,.*/, ""); print ($0 + 0 > 0 ? $0 + 0 : 1); exit }'
+}
+
+at_base() { # <path>: the file at --base, or fails when it has none
+  git -C "$project" show "$base:./$1" 2>/dev/null </dev/null
+}
+
+cmd_verify() {
+  need_lock
+  local name url v cache ref root n path sha kit line heading was f since level=warning errors=0 warnings=0 files=0
+  [ "$strict" = 0 ] || level=error
+  since=$base
+  ! is_commit "$base" || since=$(printf '%s' "$base" | cut -c1-7)
+  if [ -n "$base" ]; then
+    in_git || die "--base compares with a git commit, and $project isn't in a git repository"
+    git -C "$project" rev-parse -q --verify "$base^{commit}" >/dev/null </dev/null \
+      || die "no commit $base here: fetch it first, for example with git fetch origin $base"
+    # Every check trusts the lock's sources, so a source that changed needs a person's eye.
+    { at_base "$lock_file" || true; } | awk '$1 == "source" { print $2, $3 }' >"$tmp/v.base.sources"
+    awk '$1 == "source" { print NR, $2, $3 }' "$project/$lock_file" >"$tmp/v.sources"
+    while read -r n name url; do
+      was=$(awk -v s="$name" '$1 == s { print $2; exit }' "$tmp/v.base.sources")
+      if [ -z "$was" ]; then
+        problem "$level" source "$lock_file:$n" "$name is a new source since $since, $url: make sure you trust it, since agd verify checks its files against it"
+      elif [ "$was" != "$url" ]; then
+        problem "$level" source "$lock_file:$n" "$name changed source since $since, from $was to $url: make sure you trust it, since agd verify checks its files against it"
+      fi
+    done <"$tmp/v.sources"
+    while read -r name was; do
+      [ -n "$(source_line "$name")" ] \
+        || problem "$level" source "$lock_file" "$name was removed since $since, $was: agd no longer manages its files"
+    done <"$tmp/v.base.sources"
+    for f in "$ignore_file" "$old_ignore_file"; do
+      at_base "$f" >"$tmp/v.ignore.base" || : >"$tmp/v.ignore.base"
+      cat "$project/$f" >"$tmp/v.ignore" 2>/dev/null || : >"$tmp/v.ignore"
+      cmp -s "$tmp/v.ignore.base" "$tmp/v.ignore" && continue
+      line=""
+      [ ! -f "$project/$f" ] || line=$(first_change "$tmp/v.ignore.base" "$tmp/v.ignore")
+      problem "$level" ignore "$f${line:+:$line}" "$f changed since $since: agd stops managing the files it lists, and agd verify skips them"
+    done
+  fi
+
+  sources >"$tmp/sources"
+  while read -r name url v; do
+    cache=$(cache_of "$url")
+    refresh "$url" "$cache"
+    # The commit the files were installed from, even when its tag has moved since.
+    ref=$(awk -v s="$name" '$1 == "commit" && $2 == s { print $3; exit }' "$project/$lock_file")
+    [ -n "$ref" ] || ref=$(treeish "$v")
+    if ! git -C "$cache" cat-file -e "$ref^{commit}" 2>/dev/null </dev/null; then
+      [ "$offline" = 1 ] || git -C "$cache" fetch -q "$url" "$ref" </dev/null 2>/dev/null
+      git -C "$cache" cat-file -e "$ref^{commit}" 2>/dev/null </dev/null \
+        || die "$name has no commit $ref, which $lock_file says its files came from"
+    fi
+    root=$(git -C "$cache" show "$ref:packs.txt" 2>/dev/null </dev/null | packs_root)
+    git -C "$cache" -c core.quotePath=false ls-tree -r "$ref" ${root:+-- "$root"} >"$tmp/v.tree" </dev/null \
+      || die "can't read $name at $ref"
+    kit_blobs "$root" "$tmp/v.tree" >"$tmp/v.blobs" || die "$name $(label "$v") can't be installed"
+    awk -v s="$name" '$1 == "file" && $2 == s { print NR, $3, $4 }' "$project/$lock_file" >"$tmp/v.files"
+    while read -r n path sha; do
+      is_ignored "$path" "$name" && continue
+      files=$((files + 1))
+      kit=$(awk -v p="$path" '$3 == p { print $2; exit }' "$tmp/v.blobs")
+      if [ -z "$kit" ]; then
+        problem error lock "$lock_file:$n" "$name $(label "$v") has no $path, which the lock lists: the lock was edited by hand"
+      elif [ "$kit" != "$sha" ]; then
+        problem error lock "$lock_file:$n" "the lock's blob of $path isn't the one in $name $(label "$v"): the lock was edited by hand"
+      fi
+      if [ ! -e "$project/$path" ]; then
+        problem error deleted "$lock_file:$n" "$path is missing: $agd reset $path puts it back, or list it in $ignore_file"
+        continue
+      fi
+      if [ -n "$kit" ]; then
+        git -C "$cache" cat-file blob "$kit" >"$tmp/v.kit" </dev/null
+        part kit "$path" "$tmp/v.kit" >"$tmp/v.kit.part"
+        part kit "$path" "$project/$path" >"$tmp/v.project.part"
+        if ! cmp -s "$tmp/v.kit.part" "$tmp/v.project.part"; then
+          compose "$path" "$tmp/v.kit" "$project/$path" "$tmp/v.kit" >"$tmp/v.expected"
+          awk '{ sub(/\r$/, ""); print }' "$project/$path" >"$tmp/v.actual"
+          line=$(first_change "$tmp/v.expected" "$tmp/v.actual")
+          problem error kit "$path${line:+:$line}" "kit text differs from $name $(label "$v"): $agd diff $path shows how, and $agd reset $path puts it back"
+        fi
+      else
+        : >"$tmp/v.kit"
+      fi
+      case "$path" in *.md) ;; *) continue ;; esac
+      [ -n "$base" ] || continue
+      # A file new since the base had the kit's section, if any.
+      at_base "$path" >"$tmp/v.base" || cp "$tmp/v.kit" "$tmp/v.base"
+      part section "$path" "$tmp/v.base" >"$tmp/v.base.section"
+      part section "$path" "$project/$path" >"$tmp/v.section"
+      cmp -s "$tmp/v.base.section" "$tmp/v.section" && continue
+      heading=$(awk '{ sub(/\r$/, "") } /^## This project[ \t]*$/ { print NR; exit }' "$project/$path")
+      line=""
+      if [ -n "$heading" ]; then
+        n=$(first_change "$tmp/v.base.section" "$tmp/v.section")
+        line=$((heading + ${n:-1} - 1))
+      fi
+      problem "$level" section "$path${line:+:$line}" "the \"## This project\" section changed since $since: the agents follow it too, so review it"
+    done <"$tmp/v.files"
+  done <"$tmp/sources"
+
+  if [ "$errors" = 0 ] && [ "$warnings" = 0 ]; then
+    echo "Checked $(count "$files" "kit file"): no problems."
+  else
+    echo "Checked $(count "$files" "kit file"): $(count "$errors" error), $(count "$warnings" warning)."
+  fi
+  [ "$errors" = 0 ] || exit 1
+}
+
 cmd_uninstall() {
   need_lock
   local name url v path sha rest="" answer what deleting kept=0
@@ -2017,7 +2145,7 @@ cmd_complete() { # <word>... <word at the cursor>
       want=""
     else
       case "$1" in
-        -C|--with|--to) want=$1 ;;
+        -C|--with|--to|--base) want=$1 ;;
         --home) dir=${HOME:-$dir} ;;
         --offline) offline=1 ;;
         --latest) to_latest=1 ;;
@@ -2030,7 +2158,7 @@ cmd_complete() { # <word>... <word at the cursor>
   cur=${1:-}
   case "$dir" in "~"|"~/"*) dir=$HOME${dir#"~"} ;; esac
   project=$(cd "$dir" 2>/dev/null && pwd) || return 0
-  case "$cur" in --with=*|--to=*) want=${cur%%=*}; prefix=$want=; cur=${cur#*=} ;; esac
+  case "$cur" in --with=*|--to=*|--base=*) want=${cur%%=*}; prefix=$want=; cur=${cur#*=} ;; esac
 
   case "$want" in
     -C) echo :dirs; return ;;
@@ -2043,6 +2171,8 @@ cmd_complete() { # <word>... <word at the cursor>
       done | sort -u | sed "s/^/$prefix/"
       return ;;
     --with) return ;;
+    --base) git -C "$project" for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null </dev/null \
+      | sed "s#^#$prefix#"; return ;;
   esac
 
   case "$cur" in
@@ -2053,6 +2183,7 @@ cmd_complete() { # <word>... <word at the cursor>
         adopt) echo -C --offline --latest ;;
         check) echo -C --home --offline --latest ;;
         status) echo --home --offline --check ;;
+        verify) echo -C --home --offline --base --strict ;;
         update) echo -C --home --offline --to --latest ;;
         reset|uninstall) echo -C --home --offline --yes ;;
         *) echo -C --home --offline ;;
@@ -2060,7 +2191,7 @@ cmd_complete() { # <word>... <word at the cursor>
       return ;;
   esac
   case "$cmd:$n" in
-    :0) printf '%s\n' init adopt status update pin unpin add remove diff merge reset source uninstall check feedback completion ;;
+    :0) printf '%s\n' init adopt status update pin unpin add remove diff merge reset source uninstall check verify feedback completion ;;
     init:0|adopt:0)
       case "$cur" in
         *@*)
@@ -2097,6 +2228,7 @@ case "$command" in
   reset) cmd_reset ;;
   uninstall) cmd_uninstall ;;
   check) cmd_check ;;
+  verify) cmd_verify ;;
   completion) cmd_completion ;;
   __complete) shift; cmd_complete "$@" ;;
   "") usage >&2; exit 2 ;;

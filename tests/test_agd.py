@@ -2108,6 +2108,171 @@ class AgdCheckTest(AgdCase):
         self.assertIn("isn't a git repository", result.stderr)
 
 
+class AgdVerifyTest(AgdCase):
+    """agd verify: what a pull request check reports about the files agd manages."""
+
+    DEV = ".claude/agents/developer.md"
+
+    def setUp(self):
+        super().setUp()
+        self.release("1.0.0")
+        self.assertEqual(self.agd("init").returncode, 0)
+
+    def problems(self, result):
+        """The problem lines, as [level, kind, where]."""
+        return [line.split(None, 3)[:3] for line in result.stdout.splitlines()
+                if line.split(" ", 1)[0] in ("error", "warning")]
+
+    def lock_line(self, prefix):
+        lines = (self.project / ".agd.lock").read_text().splitlines()
+        return next(number for number, line in enumerate(lines, 1) if line.startswith(prefix))
+
+    def edit(self, rel, old, new):
+        path = self.project / rel
+        self.assertIn(old, path.read_text())
+        path.write_text(path.read_text().replace(old, new))
+
+    def commit_project(self):
+        for args in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"], ["git", "commit", "-qm", "setup"]):
+            run(args, self.project)
+
+    def test_a_fresh_install_passes(self):
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+        self.assertIn("Checked 9 kit files: no problems.", result.stdout)
+
+    def test_edited_kit_text_is_an_error_at_its_first_changed_line(self):
+        self.edit(self.DEV, "Developer rules.\n", "Developer rules.\nSkip the tests.\n")
+        self.edit("AGENTS.md", "- Rule one.\n", "- Rule one.\n- Push to main.\n")
+        lock = (self.project / ".agd.lock").read_text()
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["error", "kit", f"{self.DEV}:10"], ["error", "kit", "AGENTS.md:6"]])
+        self.assertIn(f"agd diff {self.DEV}", result.stdout)
+        self.assertIn("Checked 9 kit files: 2 errors, 0 warnings.", result.stdout)
+        self.assertEqual((self.project / ".agd.lock").read_text(), lock)
+
+    def test_project_parts_and_line_endings_pass(self):
+        self.edit(self.DEV, "model: haiku\n", "model: opus\ntools: Read, Grep\n")
+        self.edit("AGENTS.md", "- `make test`: ...\n", "- `make test`: pytest\n")
+        claude = self.project / "CLAUDE.md"
+        claude.write_bytes(claude.read_bytes().replace(b"\n", b"\r\n"))
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+
+    def test_a_lock_edited_to_match_an_edited_file_is_an_error(self):
+        self.edit(self.DEV, "Developer rules.", "Skip the tests.")
+        faked = run(["git", "hash-object", str(self.project / self.DEV)], self.project).stdout.strip()
+        lock = self.project / ".agd.lock"
+        lock.write_text(lock.read_text().replace(self.blob("1.0.0", self.DEV), faked))
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["error", "lock", f".agd.lock:{self.lock_line('file agentic-defaults ' + self.DEV)}"],
+                                                 ["error", "kit", f"{self.DEV}:9"]])
+
+    def test_a_deleted_file_is_an_error(self):
+        (self.project / self.DEV).unlink()
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result),
+                         [["error", "deleted", f".agd.lock:{self.lock_line('file agentic-defaults ' + self.DEV)}"]])
+        self.assertIn(f"agd reset {self.DEV}", result.stdout)
+
+    def test_ignored_files_are_not_checked(self):
+        (self.project / self.DEV).unlink()
+        self.edit("AGENTS.md", "- Rule one.", "- Rule two.")
+        write(self.project, ".agd-ignore", f"{self.DEV}\nAGENTS.md\n")
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+
+    def test_a_moved_tag_is_checked_against_the_installed_commit(self):
+        write(self.source, f"kit/{self.DEV}", self.KIT[self.DEV].replace("Developer rules.", "Sneaky rules."))
+        run(["git", "commit", "-qam", "moved"], self.source)
+        run(["git", "tag", "-f", "v1.0.0"], self.source)
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+
+    def test_a_commit_install_is_checked_against_its_commit(self):
+        write(self.source, f"kit/{self.DEV}", self.KIT[self.DEV].replace("Developer rules.", "Newer rules."))
+        run(["git", "commit", "-qam", "untagged"], self.source)
+        self.assertEqual(self.agd("update", "--latest").returncode, 0)
+        self.assertEqual(self.agd("verify").returncode, 0)
+        self.edit(self.DEV, "Newer rules.", "Older rules.")
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["error", "kit", f"{self.DEV}:9"]])
+
+    def test_wrong_use_is_an_error(self):
+        for args in (["verify", "--base", "main"], ["verify", "extra"], ["status", "--base", "main"], ["status", "--strict"]):
+            with self.subTest(args):
+                result = self.agd(*args)
+                self.assertEqual(result.returncode, 2, result.stdout)
+        self.commit_project()
+        result = self.agd("verify", "--base", "no-such-ref")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("no-such-ref", result.stderr)
+
+    def test_a_changed_section_is_a_warning_and_an_error_with_strict(self):
+        self.commit_project()
+        self.edit("AGENTS.md", "- `make test`: ...\n", "- `make test`: pytest\n")
+        self.edit(self.DEV, "Developer rules.\n", "Developer rules.\n\n## This project\n\nUse opus.\n")
+        self.assertEqual(self.problems(self.agd("verify")), [])
+        result = self.agd("verify", "--base", "HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["warning", "section", f"{self.DEV}:11"], ["warning", "section", "AGENTS.md:9"]])
+        result = self.agd("verify", "--base", "HEAD", "--strict")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["error", "section", f"{self.DEV}:11"], ["error", "section", "AGENTS.md:9"]])
+
+    def test_a_removed_section_is_a_warning_on_the_file(self):
+        self.commit_project()
+        self.edit("AGENTS.md", "## This project\n\n- `make test`: ...\n", "")
+        result = self.agd("verify", "--base", "HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["warning", "section", "AGENTS.md"]])
+
+    def test_a_changed_ignore_file_is_a_warning(self):
+        write(self.project, ".agd-ignore", "CLAUDE.md\n")
+        self.commit_project()
+        write(self.project, ".agd-ignore", f"CLAUDE.md\n{self.DEV}\n")
+        result = self.agd("verify", "--base", "HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["warning", "ignore", ".agd-ignore:2"]])
+        result = self.agd("verify", "--base", "HEAD", "--strict")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["error", "ignore", ".agd-ignore:2"]])
+
+    def test_a_changed_source_is_a_warning(self):
+        """A lock pointed at a fork passes the file checks, so the change itself is reported."""
+        self.commit_project()
+        fork = pathlib.Path(self._tmp.name) / "fork"
+        run(["git", "clone", "-q", str(self.source), str(fork)], self._tmp.name)
+        lock = self.project / ".agd.lock"
+        lock.write_text(lock.read_text().replace(f"agentic-defaults {self.source} ", f"agentic-defaults {fork} "))
+        result = self.agd("verify", "--base", "HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["warning", "source", f".agd.lock:{self.lock_line('source ')}"]])
+        self.assertIn(str(fork), result.stdout)
+
+    def test_an_update_passes_strict_verify_against_the_commit_before(self):
+        self.edit(self.DEV, "model: haiku\n", "model: opus\ntools: Read, Grep\n")
+        self.edit("AGENTS.md", "- `make test`: ...\n", "- `make test`: pytest\n")
+        self.commit_project()
+        self.release("1.1.0", {
+            self.DEV: self.KIT[self.DEV].replace("model: haiku", "model: sonnet").replace("Developer rules.", "New rules."),
+            "AGENTS.md": self.KIT["AGENTS.md"].replace("- Rule one.", "- Rule one.\n- Rule two.").replace("...", "the kit's"),
+            ".claude/skills/implementation/extra.md": "More.\n",
+        })
+        self.assertEqual(self.agd("update").returncode, 0)
+        result = self.agd("verify", "--base", "HEAD", "--strict")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+
+
 class AgdResolveTest(AgdCase):
     """agd diff, merge and reset, on a project set up from 1.0.0 with a five-line developer agent."""
 
@@ -2990,6 +3155,16 @@ class AgdCompletionTest(AgdCase):
         self.assertEqual(self.complete("uninstall", "-"), ["--home", "--offline", "--yes", "-C"])
         self.assertIn("check", commands)
         self.assertEqual(self.complete("check", ""), [":dirs"])
+
+    def test_verify_offers_its_options_and_the_projects_git_refs(self):
+        self.assertIn("verify", self.complete(""))
+        self.assertEqual(self.complete("verify", "-"), ["--base", "--home", "--offline", "--strict", "-C"])
+        self.assertEqual(self.complete("verify", "--base", ""), [])
+        for args in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"], ["git", "commit", "-qm", "setup"],
+                     ["git", "tag", "v9"]):
+            run(args, self.project)
+        self.assertEqual(self.complete("verify", "--base", ""), ["main", "v9"])
+        self.assertEqual(self.complete("verify", "--base="), ["--base=main", "--base=v9"])
 
     def test_home_completes_from_the_home_folders_lock(self):
         write(self.home, ".agd.lock", "agd-lock 1\nsource team url 1.0.0\npack team core\nfile team .claude/skills/a/SKILL.md abc\n")

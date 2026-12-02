@@ -69,7 +69,9 @@ nav:
   - Guides:
       - Choose packs: guides/packs.md
       - Keep it up to date: guides/updates.md
+      - Run agd in CI: guides/ci.md
       - Update automatically: guides/automatic-updates.md
+      - Check pull requests: guides/verify.md
       - Make files your own: guides/your-changes.md
       - Combine sources: guides/combine-sources.md
       - Install for every project: guides/home.md

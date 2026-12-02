@@ -131,6 +131,14 @@ agd check [<folder>] [--latest]
 
 Checks a source before you release it: its `packs.txt`, the paths in each pack, `requires`, release tags and `min-agd`, in the working tree of `<folder>` (default: the current folder), so it runs before you tag. `--latest` doesn't require a release tag, for a source projects install with `--latest`. It parses `packs.txt` as installs do, prints one line per error or warning, and exits with 1 when there is an error. No file in any pack is an error, since installs stop on it. A file in no pack is a warning when the root is a kit folder; with `root .`, files outside the packs stay out on purpose. A `tools:` entry in a kit file, or a `## This project` section in a file other than an `AGENTS.md`, is a warning too, since those belong to the project. It writes nothing and fetches nothing. See [Try it before you release](../sources.md#try-it-before-you-release).
 
+## verify
+
+```text
+agd verify [--base <commit>] [--strict]
+```
+
+Reports changes to the files agd manages that no agd command made, for a pull request check: kit text edited outside the project's parts, a lock that lists a file version the source doesn't have, a deleted file. With `--base`, it also warns when a `## This project` section, `.agd-ignore` or a source changed since that commit; `--strict` makes those errors. Files in `.agd-ignore` aren't checked. It prints one line per problem, `<error|warning> <kind> <path>[:<line>] <message>`, and exits with 1 when there is an error. It writes nothing, and fetches the sources as `status` does. See [Check pull requests](../guides/verify.md).
+
 ## feedback
 
 ```text
@@ -201,5 +209,5 @@ Prints the shell's tab completion script. It completes commands and options; fro
 | Code | Means |
 |---|---|
 | `0` | Done. |
-| `1` | `status --check`: an update is due. `merge`: the merge left conflicts. `check`: the source has an error. |
+| `1` | `status --check`: an update is due. `merge`: the merge left conflicts. `check`: the source has an error. `verify`: a kit file was changed outside agd. |
 | `2` | An error, such as a wrong argument, a missing lock or a source agd can't fetch. The message says what to do. |

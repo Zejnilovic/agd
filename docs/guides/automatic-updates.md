@@ -18,7 +18,7 @@ It runs on Mondays, and whenever you start it from the Actions tab (**Run workfl
 
 A source you follow with `--latest` is never due, so the action doesn't move it: [Follow a source without releases](updates.md#follow-a-source-without-releases) says why.
 
-The action's [README](https://github.com/Zejnilovic/agd-action#readme) lists its inputs, such as another branch name, and its outputs. With `mode: check`, it only tells you whether an update is due.
+The action's [README](https://github.com/Zejnilovic/agd-action#readme) lists its inputs, such as another branch name, and its outputs. With `mode: check`, it only tells you whether an update is due. With `mode: verify`, it [checks pull requests](verify.md) for changes to the kit files that didn't come from agd.
 
 To keep a source out of these updates, [pin it](updates.md#pin-a-source): `agd pin <source>`, then commit `.agd.lock`. The action skips it from the release that runs agd 0.5.3.
 

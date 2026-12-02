@@ -6,6 +6,10 @@ Version numbers: **major** when the lock or `packs.txt` format changes and proje
 
 A bullet can end with the issues it touches: `(#12)` means this release fixes #12, `(ref #20)` means a related change that leaves #20 open, and they combine as `(ref #20, ref #11, #12)`. When the release is out, each issue gets a comment, and the fixed ones are closed.
 
+## 0.5.4 (unreleased)
+
+- `agd verify` reports changes to the files agd manages that no agd command made, for a pull request check: kit text edited by hand, a lock edited to match, a deleted file. With `--base <commit>`, it also warns about a changed `## This project` section, `.agd-ignore` or source, and `--strict` makes those errors. Each problem is one line with its file and line, which agd-action's `mode: verify` shows on the pull request. [Run agd in CI](https://zejnilovic.github.io/agd/guides/ci/) lists every check agd and the action offer. [Check pull requests](https://zejnilovic.github.io/agd/guides/verify/) (#18)
+
 ## 0.5.3 (2026-11-30)
 
 - A plain `agd update` no longer goes back from a commit to an older release. A project installed at a commit, for example with `--latest`, moved to the latest release even when the commit already had it, and deleted every file added since. Now it moves only to a release that has the commit; otherwise it stays, and `status` and `update` say why. `agd status --check` no longer counts that as due, so the automatic-updates workflow doesn't propose it.

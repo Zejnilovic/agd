@@ -147,7 +147,7 @@ jobs:
         run: agd status --check
 ```
 
-A failed run means an update is due; its log shows what `agd update` would do. For a private source, give git a token first, as [the FAQ shows](../faq.md#can-a-source-be-private). To have the workflow run the update and open a pull request too, see [Keep projects up to date automatically](automatic-updates.md).
+A failed run means an update is due; its log shows what `agd update` would do. For a private source, give git a token first, as [the FAQ shows](../faq.md#can-a-source-be-private). To have the workflow run the update and open a pull request too, see [Keep projects up to date automatically](automatic-updates.md). [Run agd in CI](ci.md) lists every check.
 
 ## Work offline
 

@@ -1,0 +1,90 @@
+# Check pull requests
+
+The files agd installs tell your agents what to do. `agd verify` reports when a change to them didn't come from agd: a kit file edited by hand, a lock edited to hide that, a deleted file. Run it on every pull request, and require a review from the people who own the agentic setup.
+
+## What it reports
+
+```text
+agd verify [--base <commit>] [--strict]
+```
+
+It checks every file in `.agd.lock` against the source, except those [`.agd-ignore`](../reference/files.md#agd-ignore) lists:
+
+| Kind | Level | Means |
+|---|---|---|
+| `kit` | error | The file's kit text differs from the source's. The project's parts don't count: an agent's `model:` and `tools:` lines, and a closing `## This project` section. Neither do line endings. |
+| `lock` | error | `.agd.lock` lists a file version that isn't the source's. Someone edited the lock, for example to make an edited file look installed. |
+| `deleted` | error | A file agd manages is missing. |
+
+With `--base`, it also compares with that commit, for example a pull request's base:
+
+| Kind | Level | Means |
+|---|---|---|
+| `section` | warning | A `## This project` section changed. It's the project's to change, but the agents follow it. |
+| `ignore` | warning | `.agd-ignore` changed. agd stops managing the files it lists, and verify skips them. |
+| `source` | warning | A source was added or removed, or its URL changed. The other checks trust the lock's sources, so a lock pointed at a fork would pass them. |
+
+`--strict` makes the warnings errors. It exits with 1 when there is an error, 0 otherwise, and 2 when it can't check. It writes nothing. Like `agd status`, it fetches the sources; a moved tag doesn't stop it, since it checks against the commit the files were installed from.
+
+On a pull request that edited a reviewer agent, deleted a skill, ignored an agent and changed the project's stage, against agentic-defaults 0.6.0:
+
+```text
+$ agd verify --base main
+warning ignore  .agd-ignore:1 .agd-ignore changed since main: agd stops managing the files it lists, and agd verify skips them
+error   kit     .claude/agents/reviewer.md:44 kit text differs from agentic-defaults 0.6.0: agd diff .claude/agents/reviewer.md shows how, and agd reset .claude/agents/reviewer.md puts it back
+error   deleted .agd.lock:54 .claude/skills/tdd/SKILL.md is missing: agd reset .claude/skills/tdd/SKILL.md puts it back, or list it in .agd-ignore
+warning section AGENTS.md:56 the "## This project" section changed since main: the agents follow it too, so review it
+Checked 45 kit files: 2 errors, 2 warnings.
+```
+
+Each problem is one line: its level, its kind, the file and line to look at, and a message. A `lock` or `deleted` problem points at the file's line in `.agd.lock`. Scripts and the GitHub Action read these lines; every other line starts with another word.
+
+A pull request from `agd update`, or from the [automatic-updates workflow](automatic-updates.md), passes `agd verify --strict`.
+
+## On GitHub
+
+[agd-action](https://github.com/Zejnilovic/agd-action) runs it with `mode: verify`, and shows each problem on the pull request's changed lines:
+
+```yaml title=".github/workflows/agd-verify.yml"
+name: Check the agentic setup
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Zejnilovic/agd-action@v1
+        with:
+          mode: verify
+```
+
+The action compares with the pull request's base, and fetches it when the checkout doesn't have it. Add `strict: true` to fail on the warnings too. The action's [README](https://github.com/Zejnilovic/agd-action#readme) lists its other inputs, and how to ask for an approval only when it finds something, with its `tampered` output. [Run agd in CI](ci.md) has every check side by side.
+
+For a private source, give git a token in a step before the action, as [the FAQ shows](../faq.md#can-a-source-be-private).
+
+## Require a review
+
+`agd verify` reports; it doesn't stop anyone who can change the workflow that runs it. A pull request can edit `.github/workflows/agd-verify.yml` too. Two GitHub settings close that:
+
+1. Make the check required: in a ruleset or branch protection rule for your main branch, turn on **Require status checks to pass** and add `verify`.
+2. Give the agentic setup owners. In `.github/CODEOWNERS`, name the people or team who review agent instructions for the lock, the ignore file, every file agd manages, and `.github/` itself. Then turn on **Require review from Code Owners** in the same rule.
+
+This prints the lines for a team, `@your-org/agent-owners`:
+
+```bash
+{ printf '%s @your-org/agent-owners\n' /.agd.lock /.agd-ignore /.github/
+  awk '$1 == "file" { print "/" $3, "@your-org/agent-owners" }' .agd.lock; } >> .github/CODEOWNERS
+```
+
+Run it again after an update that adds files, or name the folders, such as `/.claude/`, instead of the files. Update pull requests then need an owner's review too, which is the point: they change your agents' instructions.
+
+## What it doesn't check
+
+- Files agd doesn't manage: hooks in `.claude/settings.json`, `.mcp.json`, and a project's own agents and skills. CODEOWNERS covers them.
+- The project's parts beyond the section: a changed `model:` line, or a `tools:` line that gives an agent more tools. They're the project's to set; review them in the diff.
+- Whether you trust a source. It checks files against the sources in the lock, and warns when those change.
