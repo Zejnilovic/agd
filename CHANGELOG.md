@@ -6,7 +6,7 @@ Version numbers: **major** when the lock or `packs.txt` format changes and proje
 
 A bullet can end with the issues it touches: `(#12)` means this release fixes #12, `(ref #20)` means a related change that leaves #20 open, and they combine as `(ref #20, ref #11, #12)`. When the release is out, each issue gets a comment, and the fixed ones are closed.
 
-## 0.5.6 (unreleased)
+## 0.5.6 (2026-12-08)
 
 - `agd verify` stops with exit code 2 on an empty `--base`, as an unset CI variable gives, and on `--strict` without `--base`, which only makes that comparison's warnings errors. Both used to pass without comparing anything. Leave both out on runs that have no base; agd-action does so from the release that runs this agd.
 - When the `--base` commit is missing, `agd verify` suggests a fetch that works for a remote's branch: `git fetch origin main` for `origin/main`, not `git fetch origin origin/main`. With `--offline`, a cache without the installed commit says to run without `--offline`.
