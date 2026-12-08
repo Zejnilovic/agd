@@ -10,6 +10,8 @@ A bullet can end with the issues it touches: `(#12)` means this release fixes #1
 
 - Spaces and tabs at line ends no longer count as edits, as line endings and trailing blank lines already didn't. A file an editor trimmed on save still gets updates, and `agd verify` passes it; with `--base`, whitespace in a `## This project` section doesn't count as a change either. [Editors and formatters](https://zejnilovic.github.io/agd/guides/your-changes/#editors-and-formatters) shows an `.editorconfig` section that keeps editors away from installed files, and what it can't stop. (#19)
 - agd reads `.agd.lock` and `.agd-ignore` with CRLF line endings, as a Windows checkout gives them with Git for Windows' default, `core.autocrlf=true`. A CRLF lock stopped `status` and `update` as if a tag had moved, and failed `agd verify`; a CRLF `.agd-ignore` ignored nothing. Spaces at line ends no longer stop an ignore pattern from matching either, and `agd verify --base` counts only changed paths and patterns in `.agd-ignore`, not comments, blank lines or line endings.
+- `agd verify` stops with exit code 2 on an empty `--base`, as an unset CI variable gives, and on `--strict` without `--base`, which only makes that comparison's warnings errors. Both used to pass without comparing anything. Leave both out on runs that have no base; agd-action does so from the release that runs this agd.
+- When the `--base` commit is missing, `agd verify` suggests a fetch that works for a remote's branch: `git fetch origin main` for `origin/main`, not `git fetch origin origin/main`. With `--offline`, a cache without the installed commit says to run without `--offline`.
 
 ## 0.5.4 (2026-12-02)
 

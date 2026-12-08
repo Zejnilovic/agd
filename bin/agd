@@ -39,7 +39,8 @@
 #                             report changes to kit files that no agd command made: kit text edited, the
 #                             lock edited, a file deleted; exits 1 on one. --base also warns about changes
 #                             since that commit to a "This project" section, the ignore file and the
-#                             sources; --strict makes them errors. Writes nothing. For pull request checks
+#                             sources; --strict, which needs --base, makes those warnings errors.
+#                             Writes nothing. For pull request checks
 #   uninstall [--yes]         remove every source, its unchanged files and .agd.lock; asks whether to
 #                             delete each file you changed. --yes keeps them, as yours
 #   feedback [<note>]         report a problem with kit files to the source that owns them: opens a
@@ -89,8 +90,8 @@ while [ "$command" != __complete ] && [ $# -gt 0 ]; do
     --to=*) to=${1#--to=} ;;
     --latest) to_latest=1 ;;
     --check) check=1 ;;
-    --base) [ $# -ge 2 ] || die "--base needs a git commit, for example --base origin/main"; base=$2; shift ;;
-    --base=*) base=${1#--base=} ;;
+    --base) [ -n "${2:-}" ] || die "--base needs a git commit, for example --base origin/main"; base=$2; shift ;;
+    --base=*) base=${1#--base=}; [ -n "$base" ] || die "--base needs a git commit, for example --base origin/main" ;;
     --strict) strict=1 ;;
     --yes) yes=1 ;;
     --version) echo "agd $version"; exit 0 ;;
@@ -141,6 +142,7 @@ cache_root=${AGD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/agd}
 [ "$check" = 0 ] || [ "$command" = status ] || die "--check works only with status"
 [ -z "$base" ] || [ "$command" = verify ] || die "--base works only with verify"
 [ "$strict" = 0 ] || [ "$command" = verify ] || die "--strict works only with verify"
+[ "$strict" = 0 ] || [ -n "$base" ] || die "--strict works only with --base: it makes the warnings from that comparison errors"
 [ "$yes" = 0 ] || [ "$command" = reset ] || [ "$command" = init ] || [ "$command" = uninstall ] ||
   die "--yes works only with init, reset and uninstall"
 
@@ -1700,14 +1702,19 @@ at_base() { # <path>: the file at --base, or fails when it has none
 
 cmd_verify() {
   need_lock
-  local name url v cache ref root n path sha kit line heading was f since level=warning errors=0 warnings=0 files=0
+  local name url v cache ref root n path sha kit line heading was f since remote level=warning errors=0 warnings=0 files=0
   [ "$strict" = 0 ] || level=error
   since=$base
   ! is_commit "$base" || since=$(printf '%s' "$base" | cut -c1-7)
   if [ -n "$base" ]; then
     in_git || die "--base compares with a git commit, and $project isn't in a git repository"
-    git -C "$project" rev-parse -q --verify "$base^{commit}" >/dev/null </dev/null \
-      || die "no commit $base here: fetch it first, for example with git fetch origin $base"
+    if ! git -C "$project" rev-parse -q --verify "$base^{commit}" >/dev/null </dev/null; then
+      # origin/main is a remote's branch, which git fetch names as: origin main.
+      remote=${base%%/*}
+      git -C "$project" remote </dev/null | grep -qxF -- "$remote" \
+        && die "no commit $base here: fetch it first, for example with git fetch $remote ${base#*/}"
+      die "no commit $base here: fetch it first, for example with git fetch origin $base"
+    fi
     # Every check trusts the lock's sources, so a source that changed needs a person's eye.
     { at_base "$lock_file" || true; } | awk '$1 == "source" { print $2, $3 }' >"$tmp/v.base.sources"
     awk '$1 == "source" { print NR, $2, $3 }' "$(lock_path)" >"$tmp/v.sources"
@@ -1743,8 +1750,11 @@ cmd_verify() {
     [ -n "$ref" ] || ref=$(treeish "$v")
     if ! git -C "$cache" cat-file -e "$ref^{commit}" 2>/dev/null </dev/null; then
       [ "$offline" = 1 ] || git -C "$cache" fetch -q "$url" "$ref" </dev/null 2>/dev/null
-      git -C "$cache" cat-file -e "$ref^{commit}" 2>/dev/null </dev/null \
-        || die "$name has no commit $ref, which $lock_file says its files came from"
+      if ! git -C "$cache" cat-file -e "$ref^{commit}" 2>/dev/null </dev/null; then
+        [ "$offline" = 0 ] \
+          || die "the cache has no commit $ref of $name, which $lock_file says its files came from: run without --offline"
+        die "$name has no commit $ref, which $lock_file says its files came from"
+      fi
     fi
     root=$(git -C "$cache" show "$ref:packs.txt" 2>/dev/null </dev/null | packs_root)
     git -C "$cache" -c core.quotePath=false ls-tree -r "$ref" ${root:+-- "$root"} >"$tmp/v.tree" </dev/null \

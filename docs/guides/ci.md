@@ -56,7 +56,7 @@ export PATH="$HOME/.local/bin:$PATH"
 agd verify --base "$BASE_COMMIT"
 ```
 
-`$BASE_COMMIT` stands for your CI's name for the pull request's base, and the clone must have that commit. [The install script](../install.md#the-install-script) lists its options, and [Check a download](../install.md#check-a-download) how to check what it fetched.
+`$BASE_COMMIT` stands for your CI's name for the pull request's base, and the clone must have that commit. If it is empty, agd stops with an error instead of skipping the comparison, so leave `--base` out on runs that have no base, such as pushes. [The install script](../install.md#the-install-script) lists its options, and [Check a download](../install.md#check-a-download) how to check what it fetched.
 
 ## In a kit's repository
 

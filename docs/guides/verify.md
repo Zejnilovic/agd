@@ -24,7 +24,7 @@ With `--base`, it also compares with that commit, for example a pull request's b
 | `ignore` | warning | `.agd-ignore`'s paths and patterns changed. agd stops managing the files it lists, and verify skips them. Comments, blank lines, line endings and spaces at line ends don't count. |
 | `source` | warning | A source was added or removed, or its URL changed. The other checks trust the lock's sources, so a lock pointed at a fork would pass them. |
 
-`--strict` makes the warnings errors. It exits with 1 when there is an error, 0 otherwise, and 2 when it can't check. It writes nothing. Like `agd status`, it fetches the sources; a moved tag doesn't stop it, since it checks against the commit the files were installed from.
+`--strict` makes those warnings errors, and works only with `--base`. It exits with 1 when there is an error, 0 otherwise, and 2 when it can't check. An empty `--base` is an error too, so a CI variable that turns out empty can't skip the comparison without a word. It writes nothing. Like `agd status`, it fetches the sources; a moved tag doesn't stop it, since it checks against the commit the files were installed from.
 
 On a pull request that edited a reviewer agent, deleted a skill, ignored an agent and changed the project's stage, against agentic-defaults 0.6.0:
 
@@ -39,7 +39,7 @@ Checked 45 kit files: 2 errors, 2 warnings.
 
 Each problem is one line: its level, its kind, the file and line to look at, and a message. A `lock` or `deleted` problem points at the file's line in `.agd.lock`. Scripts and the GitHub Action read these lines; every other line starts with another word.
 
-A pull request from `agd update`, or from the [automatic-updates workflow](automatic-updates.md), passes `agd verify --strict`.
+A pull request from `agd update`, or from the [automatic-updates workflow](automatic-updates.md), passes `agd verify --strict` with `--base` set to the pull request's base.
 
 ## On GitHub
 

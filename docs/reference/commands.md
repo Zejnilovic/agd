@@ -137,7 +137,7 @@ Checks a source before you release it: its `packs.txt`, the paths in each pack, 
 agd verify [--base <commit>] [--strict]
 ```
 
-Reports changes to the files agd manages that no agd command made, for a pull request check: kit text edited outside the project's parts, a lock that lists a file version the source doesn't have, a deleted file. With `--base`, it also warns when a `## This project` section, `.agd-ignore` or a source changed since that commit; `--strict` makes those errors. Files in `.agd-ignore` aren't checked. It prints one line per problem, `<error|warning> <kind> <path>[:<line>] <message>`, and exits with 1 when there is an error. It writes nothing, and fetches the sources as `status` does. See [Check pull requests](../guides/verify.md).
+Reports changes to the files agd manages that no agd command made, for a pull request check: kit text edited outside the project's parts, a lock that lists a file version the source doesn't have, a deleted file. With `--base`, it also warns when a `## This project` section, `.agd-ignore` or a source changed since that commit; `--strict` makes those errors and works only with `--base`, and an empty `--base` is an error. Files in `.agd-ignore` aren't checked. It prints one line per problem, `<error|warning> <kind> <path>[:<line>] <message>`, and exits with 1 when there is an error. It writes nothing, and fetches the sources as `status` does. See [Check pull requests](../guides/verify.md).
 
 ## feedback
 

@@ -2260,6 +2260,44 @@ class AgdVerifyTest(AgdCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("no-such-ref", result.stderr)
 
+    def test_an_empty_base_is_an_error(self):
+        """A CI variable that is empty must not turn the comparison off without a word."""
+        self.commit_project()
+        for args in (["verify", "--base="], ["verify", "--base", ""]):
+            with self.subTest(args):
+                result = self.agd(*args)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("--base needs a git commit", result.stderr)
+
+    def test_strict_without_base_is_an_error(self):
+        """--strict only turns the --base warnings into errors, so alone it would check nothing more."""
+        result = self.agd("verify", "--strict")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("--strict works only with --base", result.stderr)
+
+    def test_a_missing_base_suggests_a_fetch_that_works(self):
+        self.commit_project()
+        run(["git", "remote", "add", "origin", str(self.source)], self.project)
+        for base, fetch in (("origin/main", "git fetch origin main"), ("feature/x", "git fetch origin feature/x")):
+            with self.subTest(base):
+                result = self.agd("verify", "--base", base)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(fetch, result.stderr)
+                self.assertNotIn("origin origin/", result.stderr)
+
+    def test_offline_without_the_installed_commit_says_to_go_online(self):
+        write(self.source, "notes.txt", "Later.\n")
+        run(["git", "add", "-A"], self.source)
+        run(["git", "commit", "-qm", "later"], self.source)
+        later = run(["git", "rev-parse", "HEAD"], self.source).stdout.strip()
+        lock = self.project / ".agd.lock"
+        installed = next(line for line in lock.read_text().splitlines() if line.startswith("commit "))
+        lock.write_text(lock.read_text().replace(installed, installed.rsplit(" ", 1)[0] + " " + later))
+        result = self.agd("--offline", "verify")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn(later, result.stderr)
+        self.assertIn("run without --offline", result.stderr)
+
     def test_a_changed_section_is_a_warning_and_an_error_with_strict(self):
         self.commit_project()
         self.edit("AGENTS.md", "- `make test`: ...\n", "- `make test`: pytest\n")
