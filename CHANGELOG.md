@@ -6,7 +6,7 @@ Version numbers: **major** when the lock or `packs.txt` format changes and proje
 
 A bullet can end with the issues it touches: `(#12)` means this release fixes #12, `(ref #20)` means a related change that leaves #20 open, and they combine as `(ref #20, ref #11, #12)`. When the release is out, each issue gets a comment, and the fixed ones are closed.
 
-## 0.5.5 (unreleased)
+## 0.5.5 (2026-12-08)
 
 - Spaces and tabs at line ends no longer count as edits, as line endings and trailing blank lines already didn't. A file an editor trimmed on save still gets updates, and `agd verify` passes it; with `--base`, whitespace in a `## This project` section doesn't count as a change either. [Editors and formatters](https://zejnilovic.github.io/agd/guides/your-changes/#editors-and-formatters) shows an `.editorconfig` section that keeps editors away from installed files, and what it can't stop. (#19)
 - agd reads `.agd.lock` and `.agd-ignore` with CRLF line endings, as a Windows checkout gives them with Git for Windows' default, `core.autocrlf=true`. A CRLF lock stopped `status` and `update` as if a tag had moved, and failed `agd verify`; a CRLF `.agd-ignore` ignored nothing. Spaces at line ends no longer stop an ignore pattern from matching either, and `agd verify --base` counts only changed paths and patterns in `.agd-ignore`, not comments, blank lines or line endings.
