@@ -116,7 +116,7 @@ Run `agd uninstall`. It deletes the installed files you haven't changed and `.ag
 
 ## Does agd work on Windows?
 
-Yes, in Git Bash or WSL. See [Install](install.md#windows). Line endings don't count as edits, so a checkout with CRLF line endings doesn't make every file look changed.
+Yes, in Git Bash or WSL. See [Install](install.md#windows). Line endings don't count as edits, so a checkout with CRLF line endings doesn't make every file look changed, and agd reads `.agd.lock` and `.agd-ignore` with them too.
 
 ## Can several projects share a cache, or work without a network?
 

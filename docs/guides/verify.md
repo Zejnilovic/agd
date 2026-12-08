@@ -21,7 +21,7 @@ With `--base`, it also compares with that commit, for example a pull request's b
 | Kind | Level | Means |
 |---|---|---|
 | `section` | warning | A `## This project` section changed. It's the project's to change, but the agents follow it. Line endings, spaces at line ends and trailing blank lines don't count. |
-| `ignore` | warning | `.agd-ignore` changed. agd stops managing the files it lists, and verify skips them. |
+| `ignore` | warning | `.agd-ignore`'s paths and patterns changed. agd stops managing the files it lists, and verify skips them. Comments, blank lines, line endings and spaces at line ends don't count. |
 | `source` | warning | A source was added or removed, or its URL changed. The other checks trust the lock's sources, so a lock pointed at a fork would pass them. |
 
 `--strict` makes the warnings errors. It exits with 1 when there is an error, 0 otherwise, and 2 when it can't check. It writes nothing. Like `agd status`, it fetches the sources; a moved tag doesn't stop it, since it checks against the commit the files were installed from.

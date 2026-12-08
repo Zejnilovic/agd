@@ -1646,6 +1646,26 @@ class AgdUpdateTest(AgdCase):
         self.assertTrue((self.project / react).exists())
         self.assertIsNone(self.locked_sha(react))
 
+    def test_an_ignore_file_with_crlf_and_spaces_at_line_ends_still_ignores(self):
+        self.init()
+        react = ".claude/agents/react-developer.md"
+        write(self.project, ".agd-ignore", f"# Ours\r\n{react}\r\n{self.FLASK_SKILL}  \r\n")
+        result = self.update()
+        self.assertRegex(result, r"ignored\s+\.claude/agents/react-developer\.md")
+        self.assertRegex(result, r"ignored\s+\.claude/skills/flask/SKILL\.md")
+        self.assertIsNone(self.locked_sha(react))
+        self.assertIsNone(self.locked_sha(self.FLASK_SKILL))
+
+    def test_a_lock_with_crlf_line_endings_reads_as_usual(self):
+        self.init()
+        lock = self.project / ".agd.lock"
+        lock.write_bytes(lock.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertIn("Nothing to do", self.status())
+        self.release("1.1.0", self.improved())
+        self.assertRegex(self.update(), r"updated\s+\.claude/agents/developer\.md")
+        self.assertEqual(self.locked_sha(self.DEV), self.blob("1.1.0", self.DEV))
+        self.assertNotIn(b"\r", lock.read_bytes())
+
     def test_new_pack_is_mentioned_but_not_installed(self):
         self.init()
         self.release("1.1.0", {".claude/skills/vue/SKILL.md": "---\nname: vue\ndescription: Vue.\n---\n"},
@@ -2268,6 +2288,31 @@ class AgdVerifyTest(AgdCase):
         result = self.agd("verify", "--base", "HEAD")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.problems(result), [["warning", "section", "AGENTS.md"]])
+
+    def test_a_lock_with_crlf_line_endings_passes(self):
+        lock = self.project / ".agd.lock"
+        lock.write_bytes(lock.read_bytes().replace(b"\n", b"\r\n"))
+        written = lock.read_bytes()
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+        self.assertEqual(lock.read_bytes(), written)
+
+    def test_line_endings_comments_and_blank_lines_in_the_ignore_file_are_no_change(self):
+        write(self.project, ".agd-ignore", "CLAUDE.md\n")
+        self.commit_project()
+        write(self.project, ".agd-ignore", "# Ours\r\nCLAUDE.md  \r\n\r\n")
+        result = self.agd("verify", "--base", "HEAD", "--strict")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+
+    def test_a_changed_ignore_file_points_at_the_new_pattern(self):
+        write(self.project, ".agd-ignore", "CLAUDE.md\n")
+        self.commit_project()
+        write(self.project, ".agd-ignore", f"# Ours\nCLAUDE.md\n\n{self.DEV}\n")
+        result = self.agd("verify", "--base", "HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["warning", "ignore", ".agd-ignore:4"]])
 
     def test_a_changed_ignore_file_is_a_warning(self):
         write(self.project, ".agd-ignore", "CLAUDE.md\n")

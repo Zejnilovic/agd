@@ -184,7 +184,7 @@ latest_note() { # <name> <url> <cache> <installed commit>: says so when the defa
   local tip how="$agd update --latest"
   tip=$(tip_commit "$2" "$3") || return 0
   [ "$tip" != "$4" ] || return 0
-  [ "$(grep -c '^source ' "$project/$lock_file")" -le 1 ] || how="$how $1"
+  [ "$(grep -c '^source ' "$(lock_path)")" -le 1 ] || how="$how $1"
   echo "$1: the newest commit on its default branch is $(label "$tip"), and $how moves to it."
 }
 
@@ -228,9 +228,9 @@ against_release() { # <cache> <commit> <version>
   else echo apart; fi
 }
 
-pinned() { [ -f "$project/$lock_file" ] && awk -v s="$1" '$1 == "pin" && $2 == s { found = 1 } END { exit !found }' "$project/$lock_file"; }
+pinned() { [ -f "$project/$lock_file" ] && awk -v s="$1" '$1 == "pin" && $2 == s { found = 1 } END { exit !found }' "$(lock_path)"; }
 ref_for() { # <name> <version or commit>: how --to names it, with the source when there are several
-  if [ "$(grep -c '^source ' "$project/$lock_file")" -le 1 ]; then echo "$2"; else echo "$1@$2"; fi
+  if [ "$(grep -c '^source ' "$(lock_path)")" -le 1 ]; then echo "$2"; else echo "$1@$2"; fi
 }
 
 pin_note() { # <name> <cache> <installed> <latest release>
@@ -259,7 +259,7 @@ tag_commit() { git -C "$1" rev-parse -q --verify "refs/tags/v$2^{commit}" </dev/
 check_tag() { # <name> <url> <cache> <version>: stops, showing the change to the installed files, when the tag has moved
   local was now root
   is_commit "$4" && return 0
-  was=$(awk -v s="$1" '$1 == "commit" && $2 == s { print $3; exit }' "$project/$lock_file")
+  was=$(awk -v s="$1" '$1 == "commit" && $2 == s { print $3; exit }' "$(lock_path)")
   now=$(tag_commit "$3" "$4")
   if [ -z "$was" ] || [ "$was" = "$now" ]; then return 0; fi
   echo "$1 $4 has changed since it was installed: its tag v$4 pointed at $was, and now points at ${now:-no commit}."
@@ -268,7 +268,7 @@ check_tag() { # <name> <url> <cache> <version>: stops, showing the change to the
       || git -C "$3" fetch -q "$2" "$was" </dev/null 2>/dev/null
     if git -C "$3" cat-file -e "$was^{commit}" 2>/dev/null </dev/null; then
       root=$(root_of "$3" "$4")
-      awk -v s="$1" -v r="$root" '$1 == "file" && $2 == s { print r $3 }' "$project/$lock_file" >"$tmp/moved.paths"
+      awk -v s="$1" -v r="$root" '$1 == "file" && $2 == s { print r $3 }' "$(lock_path)" >"$tmp/moved.paths"
       git -C "$3" --no-pager diff "$was" "$now" -- $(cat "$tmp/moved.paths") </dev/null >"$tmp/moved.diff"
       if [ -s "$tmp/moved.diff" ]; then
         echo "The change to the installed files:"
@@ -281,7 +281,7 @@ check_tag() { # <name> <url> <cache> <version>: stops, showing the change to the
     fi
   fi
   local to=$4
-  [ "$(grep -c '^source ' "$project/$lock_file")" -le 1 ] || to=$1@$4
+  [ "$(grep -c '^source ' "$(lock_path)")" -le 1 ] || to=$1@$4
   die "a moved tag can change files you reviewed, so agd stops. If you trust the change, run $agd update --to $to; otherwise ask the source why the tag moved"
 }
 
@@ -292,7 +292,7 @@ lock_commits() { # the commit line of each release in $tmp/lock.sources: from $t
     is_commit "$v" && continue
     sha=$(awk -v s="$name" '$1 == s { print $2; exit }' "$tmp/accepted")
     [ -n "$sha" ] || [ ! -f "$project/$lock_file" ] || sha=$(awk -v s="$name" -v v="$v" '
-      $1 == "source" && $2 == s && $4 == v { same = 1 } $1 == "commit" && $2 == s { c = $3 } END { if (same) print c }' "$project/$lock_file")
+      $1 == "source" && $2 == s && $4 == v { same = 1 } $1 == "commit" && $2 == s { c = $3 } END { if (same) print c }' "$(lock_path)")
     [ -n "$sha" ] || sha=$(tag_commit "$(cache_of "$url")" "$v")
     [ -z "$sha" ] || echo "commit $name $sha"
   done <"$tmp/lock.sources"
@@ -438,8 +438,10 @@ check_needs() { # <packs file> <pack>...: stops when a pack of another source th
 }
 
 # Paths the project never wants from a source, one path or pattern per line, # for comments. A line
-# <source>:<pattern> applies to that source only.
-patterns=$(cat "$project/$ignore_file" "$project/$old_ignore_file" 2>/dev/null | grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$')
+# <source>:<pattern> applies to that source only. ignore_lines prints "<line> <pattern>" for each, without
+# the CRs and spaces at line ends that checkouts and editors add.
+ignore_lines() { awk '{ sub(/[ \t\r]+$/, "") } /^[ \t]*(#|$)/ { next } { print NR, $0 }'; }
+patterns=$(cat "$project/$ignore_file" "$project/$old_ignore_file" 2>/dev/null | ignore_lines | cut -d' ' -f2-)
 is_ignored() { # <path> <source>
   [ -n "$patterns" ] || return 1
   while IFS= read -r pattern; do
@@ -539,11 +541,11 @@ examine() { # <name> <installed version> <target version> <cache>
   load "$cache" "$base" base
   load "$cache" "$target" target
   : >"$tmp/actions"
-  awk -v s="$name" '$1 == "file" && $2 == s { print $3, $4 }' "$project/$lock_file" >"$tmp/locked"
+  awk -v s="$name" '$1 == "file" && $2 == s { print $3, $4 }' "$(lock_path)" >"$tmp/locked"
 
   # Selected packs: those in the lock, and every pack of the target that holds an installed file, so
   # files that move to another pack stay, and so does everything installed from a release before packs.txt.
-  { awk -v s="$name" '$1 == "pack" && $2 == s { print $3 }' "$project/$lock_file"
+  { awk -v s="$name" '$1 == "pack" && $2 == s { print $3 }' "$(lock_path)"
     awk 'FILENAME == ARGV[1] { have[$1] = 1; next } ($4 in have) { print $1 }' "$tmp/locked" "$tmp/target.files"
   } | LC_ALL=C sort -u >"$tmp/wanted"
   awk '$1 == "pack" { print $2 }' "$tmp/target.packs" | LC_ALL=C sort >"$tmp/target.names"
@@ -606,7 +608,7 @@ examine() { # <name> <installed version> <target version> <cache>
   done <"$tmp/target.selected" >"$tmp/arriving"
   awk '{ print $1 }' "$tmp/target.selected" >"$tmp/kit.paths"
   awk '$1 == "taken" { print $2 }' "$tmp/arriving" >"$tmp/taken.paths"
-  taken_skills "$tmp/kit.paths" "$tmp/taken.paths" "$project/$lock_file" >"$tmp/taken.skills"
+  taken_skills "$tmp/kit.paths" "$tmp/taken.paths" "$(lock_path)" >"$tmp/taken.skills"
   while read -r kind path new mode; do
     if [ "$kind" = new ] && in_taken_skill "$path"; then echo "skill-taken $path"
     else echo "$kind $path $new $mode"; fi
@@ -637,6 +639,14 @@ prune() { # <folder>: removes it and its parents while they are empty, up to the
 }
 
 need_lock() { [ -f "$project/$lock_file" ] || die "no $lock_file in $project: run $agd init"; }
+lock_path() { # the lock to read: a copy without CRs when a checkout gave it CRLF line endings
+  if grep -q $'\r' "$project/$lock_file" 2>/dev/null; then
+    [ -f "$tmp/lock.lf" ] || tr -d '\r' <"$project/$lock_file" >"$tmp/lock.lf"
+    echo "$tmp/lock.lf"
+  else
+    echo "$project/$lock_file"
+  fi
+}
 in_git() { git -C "$project" rev-parse --is-inside-work-tree >/dev/null 2>&1 </dev/null; }
 advise() { if in_git; then echo "$1"; fi; } # <text>: advice that only makes sense under git
 home_allows() { # <path>: what a kit may install in the home folder. Elsewhere, a file can load or run in every project,
@@ -649,8 +659,8 @@ home_allows() { # <path>: what a kit may install in the home folder. Elsewhere, 
   esac
   return 1
 }
-sources() { awk '$1 == "source" { print $2, $3, $4 }' "$project/$lock_file"; }
-source_line() { awk -v s="$1" '$1 == "source" && $2 == s { print $3, $4 }' "$project/$lock_file"; }
+sources() { awk '$1 == "source" { print $2, $3, $4 }' "$(lock_path)"; }
+source_line() { awk -v s="$1" '$1 == "source" && $2 == s { print $3, $4 }' "$(lock_path)"; }
 
 rel_path() { # <path as given>: the path relative to the project
   local p=$1
@@ -659,11 +669,11 @@ rel_path() { # <path as given>: the path relative to the project
 }
 
 locked() { # <path>: prints "<source> <blob>" for a file agd manages, or fails
-  awk -v p="$1" '$1 == "file" && $3 == p { print $2, $4; found = 1; exit } END { exit !found }' "$project/$lock_file"
+  awk -v p="$1" '$1 == "file" && $3 == p { print $2, $4; found = 1; exit } END { exit !found }' "$(lock_path)"
 }
 
 set_lock_sha() { # <source> <path> <blob>: records a new installed version of one file
-  awk -v s="$1" -v p="$2" -v h="$3" '$1 == "file" && $2 == s && $3 == p { $4 = h } { print }' "$project/$lock_file" \
+  awk -v s="$1" -v p="$2" -v h="$3" '$1 == "file" && $2 == s && $3 == p { $4 = h } { print }' "$(lock_path)" \
     >"$tmp/lock.new" && cat "$tmp/lock.new" >"$project/$lock_file"
 }
 
@@ -693,7 +703,7 @@ dropped() { # <kit path> <project file> <kit file>: what a reset drops, for its 
 
 write_lock() { # from $tmp/lock.sources, $tmp/lock.packs, $tmp/lock.files and $tmp/lock.pins (else the lock's pins)
   lock_commits >"$tmp/lock.commits"
-  [ -f "$tmp/lock.pins" ] || { [ ! -f "$project/$lock_file" ] || awk '$1 == "pin"' "$project/$lock_file"; } >"$tmp/lock.pins"
+  [ -f "$tmp/lock.pins" ] || { [ ! -f "$project/$lock_file" ] || awk '$1 == "pin"' "$(lock_path)"; } >"$tmp/lock.pins"
   {
     echo "# Written by agd. Commit it, and don't edit it by hand."
     echo "agd-lock 1"
@@ -835,7 +845,7 @@ ignore_patterns() { # reads paths: the fewest paths and folder patterns for an i
 stop_outside_home_kit() { # <source> <file of "<pack> <mode> <blob> <path>"> <file of packs>
   [ "$at_home" = 1 ] || return 0
   local pack mode sha path how="agd --home init" or alone
-  awk '$1 == "file" { print $3 }' "$project/$lock_file" >"$tmp/h.locked" 2>/dev/null
+  awk '$1 == "file" { print $3 }' "$(lock_path)" >"$tmp/h.locked" 2>/dev/null
   while read -r pack mode sha path; do
     grep -qx -- "$pack" "$3" || continue
     grep -qxF -- "$path" "$tmp/h.locked" && continue
@@ -1033,7 +1043,7 @@ cmd_source() {
   local name url v other pack need needers="" path sha dst removed=0
   if [ "$arg" = list ]; then
     sources | while read -r name url v; do
-      echo "$name $(label "$v") $url (packs:$(awk -v s="$name" '$1 == "pack" && $2 == s { printf " %s", $3 }' "$project/$lock_file"))$(! pinned "$name" || echo " pinned")"
+      echo "$name $(label "$v") $url (packs:$(awk -v s="$name" '$1 == "pack" && $2 == s { printf " %s", $3 }' "$(lock_path)"))$(! pinned "$name" || echo " pinned")"
     done
     return 0
   fi
@@ -1048,7 +1058,7 @@ cmd_source() {
     set -- $(source_line "$other")
     [ -d "$(cache_of "$1")" ] || refresh "$1" "$(cache_of "$1")"
     load "$(cache_of "$1")" "$2" "o.$other"
-    for pack in $(awk -v s="$other" '$1 == "pack" && $2 == s { print $3 }' "$project/$lock_file"); do
+    for pack in $(awk -v s="$other" '$1 == "pack" && $2 == s { print $3 }' "$(lock_path)"); do
       for need in $(needs_elsewhere "$tmp/o.$other.packs" "$pack"); do
         case "$need" in "$name":*) needers="$needers $other:$pack" ;; esac
       done
@@ -1094,7 +1104,7 @@ outside_note() { # <path> <source>
 
 home_copies() { # one line per skill or agent installed here that differs from the same path in the home folder
   [ "$at_home" = 0 ] && [ -n "${HOME:-}" ] || return 0
-  awk '$1 == "file" { print $3 }' "$project/$lock_file" | grep -E '^\.claude/(skills|agents)/' | while read -r path; do
+  awk '$1 == "file" { print $3 }' "$(lock_path)" | grep -E '^\.claude/(skills|agents)/' | while read -r path; do
     [ -f "$HOME/$path" ] && [ -f "$project/$path" ] || continue
     cmp -s "$HOME/$path" "$project/$path" \
       || echo "home     $path: your home folder has a different copy, and your tools may use that one"
@@ -1164,22 +1174,22 @@ cmd_status() {
 pinned_source() { # <name, owner/repo, URL or folder, or nothing>
   local url
   if [ -z "$1" ]; then
-    [ "$(grep -c '^source ' "$project/$lock_file")" = 1 ] \
+    [ "$(grep -c '^source ' "$(lock_path)")" = 1 ] \
       || die "this project has several sources: name the one to $command, for example $agd $command $(sources | tail -1 | cut -d' ' -f1)"
     sources | cut -d' ' -f1
     return
   fi
   if [ -n "$(source_line "$1")" ]; then echo "$1"; return; fi
   url=$( (resolve_source "$1") 2>/dev/null | cut -d' ' -f2-)
-  [ -n "$url" ] && awk -v u="$url" '$1 == "source" && $3 == u { print $2; found = 1; exit } END { exit !found }' "$project/$lock_file" \
+  [ -n "$url" ] && awk -v u="$url" '$1 == "source" && $3 == u { print $2; found = 1; exit } END { exit !found }' "$(lock_path)" \
     || die "no source named $1 here: see $agd source list"
 }
 
 set_pin() { # <name> <add|drop>: rewrites the lock with the source's pin added or dropped
-  awk '$1 == "source" { print $1, $2, $3, $4 }' "$project/$lock_file" >"$tmp/lock.sources"
-  awk '$1 == "pack"' "$project/$lock_file" >"$tmp/lock.packs"
-  awk '$1 == "file"' "$project/$lock_file" >"$tmp/lock.files"
-  { awk -v s="$1" '$1 == "pin" && $2 != s' "$project/$lock_file"; [ "$2" = drop ] || echo "pin $1"; } >"$tmp/lock.pins"
+  awk '$1 == "source" { print $1, $2, $3, $4 }' "$(lock_path)" >"$tmp/lock.sources"
+  awk '$1 == "pack"' "$(lock_path)" >"$tmp/lock.packs"
+  awk '$1 == "file"' "$(lock_path)" >"$tmp/lock.files"
+  { awk -v s="$1" '$1 == "pin" && $2 != s' "$(lock_path)"; [ "$2" = drop ] || echo "pin $1"; } >"$tmp/lock.pins"
   write_lock
 }
 
@@ -1238,8 +1248,8 @@ cmd_update() {
   while read -r name url v; do
     if [ -n "$only" ] && [ "$name" != "$only" ]; then
       echo "source $name $url $v" >>"$tmp/lock.sources"
-      awk -v s="$name" '$1 == "pack" && $2 == s' "$project/$lock_file" >>"$tmp/lock.packs"
-      awk -v s="$name" '$1 == "file" && $2 == s' "$project/$lock_file" >>"$tmp/lock.files"
+      awk -v s="$name" '$1 == "pack" && $2 == s' "$(lock_path)" >>"$tmp/lock.packs"
+      awk -v s="$name" '$1 == "file" && $2 == s' "$(lock_path)" >>"$tmp/lock.files"
       continue
     fi
     updated=0 added=0 removed=0
@@ -1249,8 +1259,8 @@ cmd_update() {
       pin_note "$name" "$cache" "$v" "$(latest "$cache")"
       ! is_commit "$v" || latest_note "$name" "$url" "$cache" "$v"
       echo "source $name $url $v" >>"$tmp/lock.sources"
-      awk -v s="$name" '$1 == "pack" && $2 == s' "$project/$lock_file" >>"$tmp/lock.packs"
-      awk -v s="$name" '$1 == "file" && $2 == s' "$project/$lock_file" >>"$tmp/lock.files"
+      awk -v s="$name" '$1 == "pack" && $2 == s' "$(lock_path)" >>"$tmp/lock.packs"
+      awk -v s="$name" '$1 == "file" && $2 == s' "$(lock_path)" >>"$tmp/lock.files"
       continue
     fi
     if [ "$to_latest" = 1 ]; then
@@ -1334,9 +1344,9 @@ find_pack() { # <[source:]pack>
 }
 
 lock_parts() { # splits the lock into $tmp/lock.sources, $tmp/lock.packs and $tmp/lock.files, for write_lock
-  grep '^source ' "$project/$lock_file" >"$tmp/lock.sources"
-  grep '^pack ' "$project/$lock_file" >"$tmp/lock.packs"
-  grep '^file ' "$project/$lock_file" >"$tmp/lock.files"
+  grep '^source ' "$(lock_path)" >"$tmp/lock.sources"
+  grep '^pack ' "$(lock_path)" >"$tmp/lock.packs"
+  grep '^file ' "$(lock_path)" >"$tmp/lock.files"
 }
 
 untouched() { # <path> <installed blob> <cache>: succeeds when the project's copy has no edits and no project parts
@@ -1353,14 +1363,14 @@ cmd_add() {
   need_lock
   local pack mode sha path dst added=0
   find_pack "$arg"
-  awk -v s="$pack_source" '$1 == "pack" && $2 == s { print $3 }' "$project/$lock_file" >"$tmp/have"
+  awk -v s="$pack_source" '$1 == "pack" && $2 == s { print $3 }' "$(lock_path)" >"$tmp/have"
   if grep -qx -- "$pack_name" "$tmp/have"; then
     echo "$pack_source:$pack_name is already installed."
     return 0
   fi
   with_requirements "$tmp/pk.packs" "$pack_name" $(cat "$tmp/have") | LC_ALL=C comm -23 - "$tmp/have" >"$tmp/adding"
   stop_outside_home_kit "$pack_source" "$tmp/pk.files" "$tmp/adding"
-  awk -v s="$pack_source" '$1 == "file" && $2 == s { print $3 }' "$project/$lock_file" >"$tmp/have.files"
+  awk -v s="$pack_source" '$1 == "file" && $2 == s { print $3 }' "$(lock_path)" >"$tmp/have.files"
   lock_parts
   pack_paths "$tmp/adding" "$tmp/pk.files" >"$tmp/kit.paths"
   while read -r path; do
@@ -1398,7 +1408,7 @@ cmd_remove() {
   need_lock
   local other needers="" path sha dst removed=0
   find_pack "$arg"
-  awk -v s="$pack_source" '$1 == "pack" && $2 == s { print $3 }' "$project/$lock_file" >"$tmp/have"
+  awk -v s="$pack_source" '$1 == "pack" && $2 == s { print $3 }' "$(lock_path)" >"$tmp/have"
   grep -qx -- "$pack_name" "$tmp/have" || die "$pack_source:$pack_name isn't installed here"
   while read -r other; do
     [ "$other" != "$pack_name" ] || continue
@@ -1528,7 +1538,7 @@ cmd_reset() {
     refresh "$url" "$cache"
     check_tag "$name" "$url" "$cache" "$v"
     load "$cache" "$v" release
-    awk -v s="$name" '$1 == "file" && $2 == s { print $3 }' "$project/$lock_file" >"$tmp/locked"
+    awk -v s="$name" '$1 == "file" && $2 == s { print $3 }' "$(lock_path)" >"$tmp/locked"
     while read -r path; do
       [ -z "$only" ] || [ "$path" = "$only" ] || continue
       is_ignored "$path" "$name" && continue
@@ -1700,7 +1710,7 @@ cmd_verify() {
       || die "no commit $base here: fetch it first, for example with git fetch origin $base"
     # Every check trusts the lock's sources, so a source that changed needs a person's eye.
     { at_base "$lock_file" || true; } | awk '$1 == "source" { print $2, $3 }' >"$tmp/v.base.sources"
-    awk '$1 == "source" { print NR, $2, $3 }' "$project/$lock_file" >"$tmp/v.sources"
+    awk '$1 == "source" { print NR, $2, $3 }' "$(lock_path)" >"$tmp/v.sources"
     while read -r n name url; do
       was=$(awk -v s="$name" '$1 == s { print $2; exit }' "$tmp/v.base.sources")
       if [ -z "$was" ]; then
@@ -1714,11 +1724,12 @@ cmd_verify() {
         || problem "$level" source "$lock_file" "$name was removed since $since, $was: agd no longer manages its files"
     done <"$tmp/v.base.sources"
     for f in "$ignore_file" "$old_ignore_file"; do
-      at_base "$f" >"$tmp/v.ignore.base" || : >"$tmp/v.ignore.base"
-      cat "$project/$f" >"$tmp/v.ignore" 2>/dev/null || : >"$tmp/v.ignore"
+      # Only the patterns count, so the line is the first changed pattern's.
+      at_base "$f" | ignore_lines | cut -d' ' -f2- >"$tmp/v.ignore.base"
+      cat "$project/$f" 2>/dev/null | ignore_lines >"$tmp/v.ignore.lines"
+      cut -d' ' -f2- "$tmp/v.ignore.lines" >"$tmp/v.ignore"
       cmp -s "$tmp/v.ignore.base" "$tmp/v.ignore" && continue
-      line=""
-      [ ! -f "$project/$f" ] || line=$(first_change "$tmp/v.ignore.base" "$tmp/v.ignore")
+      line=$(awk -v n="$(first_change "$tmp/v.ignore.base" "$tmp/v.ignore")" 'NR == n { print $1 }' "$tmp/v.ignore.lines")
       problem "$level" ignore "$f${line:+:$line}" "$f changed since $since: agd stops managing the files it lists, and agd verify skips them"
     done
   fi
@@ -1728,7 +1739,7 @@ cmd_verify() {
     cache=$(cache_of "$url")
     refresh "$url" "$cache"
     # The commit the files were installed from, even when its tag has moved since.
-    ref=$(awk -v s="$name" '$1 == "commit" && $2 == s { print $3; exit }' "$project/$lock_file")
+    ref=$(awk -v s="$name" '$1 == "commit" && $2 == s { print $3; exit }' "$(lock_path)")
     [ -n "$ref" ] || ref=$(treeish "$v")
     if ! git -C "$cache" cat-file -e "$ref^{commit}" 2>/dev/null </dev/null; then
       [ "$offline" = 1 ] || git -C "$cache" fetch -q "$url" "$ref" </dev/null 2>/dev/null
@@ -1739,7 +1750,7 @@ cmd_verify() {
     git -C "$cache" -c core.quotePath=false ls-tree -r "$ref" ${root:+-- "$root"} >"$tmp/v.tree" </dev/null \
       || die "can't read $name at $ref"
     kit_blobs "$root" "$tmp/v.tree" >"$tmp/v.blobs" || die "$name $(label "$v") can't be installed"
-    awk -v s="$name" '$1 == "file" && $2 == s { print NR, $3, $4 }' "$project/$lock_file" >"$tmp/v.files"
+    awk -v s="$name" '$1 == "file" && $2 == s { print NR, $3, $4 }' "$(lock_path)" >"$tmp/v.files"
     while read -r n path sha; do
       is_ignored "$path" "$name" && continue
       files=$((files + 1))
@@ -1795,7 +1806,7 @@ cmd_uninstall() {
   need_lock
   local name url v path sha rest="" answer what deleting kept=0
   sources >"$tmp/sources"
-  awk '$1 == "file" { print $2, $3, $4 }' "$project/$lock_file" >"$tmp/files"
+  awk '$1 == "file" { print $2, $3, $4 }' "$(lock_path)" >"$tmp/files"
   : >"$tmp/deleting"
   : >"$tmp/changed"
   # A file is unchanged when it is the blob agd installed, so deleting it loses nothing of the project's.
@@ -1915,7 +1926,7 @@ pick_kit_files() { # writes the kit files the problem is about to $tmp/picked, o
 
 ask_feedback() { # asks about the problem, and writes the answers as a note to $tmp/note.md
   local n pick wrong="" expected outcome
-  awk '$1 == "file" { print $3, $2 }' "$project/$lock_file" >"$tmp/kit-files"
+  awk '$1 == "file" { print $3, $2 }' "$(lock_path)" >"$tmp/kit-files"
   while :; do
     pick_kit_files
     awk 'NR == FNR { p[$1] = 1; next } $1 in p { print $2 }' "$tmp/picked" "$tmp/kit-files" | sort -u >"$tmp/picked-sources"
@@ -1975,7 +1986,7 @@ cmd_feedback() {
         if (before !~ /[A-Za-z0-9_.\/-]/ && after !~ /^([A-Za-z0-9_\/-]|\.[A-Za-z0-9_])/) { print $2, $3, $4; break }
         rest = substr(rest, i + 1)
       }
-    }' "$note" "$project/$lock_file" >"$tmp/named"
+    }' "$note" "$(lock_path)" >"$tmp/named"
   awk '{ print $1 }' "$tmp/named" | sort -u >"$tmp/owners"
   case $(wc -l <"$tmp/owners" | tr -d ' ') in
     0)
@@ -2103,13 +2114,13 @@ complete_packs() { # <installed|available> <word at the cursor>: the packs of th
   local name url v all=0
   [ -f "$project/$lock_file" ] || return 0
   case "$2" in *:*) all=1 ;; esac
-  awk '$1 == "source" { print $2, $3, $4 }' "$project/$lock_file" | while read -r name url v; do
+  awk '$1 == "source" { print $2, $3, $4 }' "$(lock_path)" | while read -r name url v; do
     if [ "$1" = installed ]; then
-      awk -v s="$name" '$1 == "pack" && $2 == s { print s, $3 }' "$project/$lock_file"
+      awk -v s="$name" '$1 == "pack" && $2 == s { print s, $3 }' "$(lock_path)"
     else
       pack_names "$(cache_of "$url")" "$v" | while read -r p; do
         awk -v s="$name" -v p="$p" '$1 == "pack" && $2 == s && $3 == p { found = 1 } END { exit found }' \
-          "$project/$lock_file" && echo "$name $p"
+          "$(lock_path)" && echo "$name $p"
       done
     fi
   done | awk -v all="$all" '{ source[NR] = $1; pack[NR] = $2; n[$2]++ }
@@ -2169,8 +2180,8 @@ cmd_complete() { # <word>... <word at the cursor>
     --to)
       [ -f "$project/$lock_file" ] || return 0
       # With several sources, --to names one: <source>@<version>.
-      awk '$1 == "source" { n++ } END { exit n < 2 }' "$project/$lock_file" && several=1 || several=0
-      awk '$1 == "source" { print $2, $3 }' "$project/$lock_file" | while read -r name url; do
+      awk '$1 == "source" { n++ } END { exit n < 2 }' "$(lock_path)" && several=1 || several=0
+      awk '$1 == "source" { print $2, $3 }' "$(lock_path)" | while read -r name url; do
         if [ "$several" = 1 ]; then live_releases "$url" | sed "s/^/$name@/"; else live_releases "$url"; fi
       done | sort -u | sed "s/^/$prefix/"
       return ;;
@@ -2203,13 +2214,13 @@ cmd_complete() { # <word>... <word at the cursor>
           live_releases "$url" | sed "s#^#${cur%%@*}@#" ;;
         *) echo :dirs ;;
       esac ;;
-    update:0) [ "$to_latest" = 0 ] || [ ! -f "$project/$lock_file" ] || awk '$1 == "source" { print $2 }' "$project/$lock_file" ;;
-    pin:0|unpin:0) [ ! -f "$project/$lock_file" ] || awk '$1 == "source" { print $2 }' "$project/$lock_file" ;;
+    update:0) [ "$to_latest" = 0 ] || [ ! -f "$project/$lock_file" ] || awk '$1 == "source" { print $2 }' "$(lock_path)" ;;
+    pin:0|unpin:0) [ ! -f "$project/$lock_file" ] || awk '$1 == "source" { print $2 }' "$(lock_path)" ;;
     add:0) complete_packs available "$cur" ;;
     remove:0) complete_packs installed "$cur" ;;
-    diff:0|merge:0|reset:0) [ ! -f "$project/$lock_file" ] || awk '$1 == "file" { print $3 }' "$project/$lock_file" ;;
+    diff:0|merge:0|reset:0) [ ! -f "$project/$lock_file" ] || awk '$1 == "file" { print $3 }' "$(lock_path)" ;;
     source:0) printf '%s\n' list remove ;;
-    source:1) [ "$first" != remove ] || [ ! -f "$project/$lock_file" ] || awk '$1 == "source" { print $2 }' "$project/$lock_file" ;;
+    source:1) [ "$first" != remove ] || [ ! -f "$project/$lock_file" ] || awk '$1 == "source" { print $2 }' "$(lock_path)" ;;
     feedback:0) echo :files ;;
     check:0) echo :dirs ;;
     completion:0) printf '%s\n' bash zsh ;;

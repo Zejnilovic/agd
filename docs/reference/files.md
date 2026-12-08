@@ -24,11 +24,11 @@ file agentic-defaults .claude/agents/architect.md 5d5bd7379bfe89bbd35c527f7930bf
 | `pack <source> <pack>` | An installed pack. |
 | `file <source> <path> <blob>` | An installed file, and the git blob hash of the content agd installed. |
 
-agd sorts the lines, so changes to the lock read well in a review. A lock from agd before 0.4.0 has no `commit` lines; agd adds them the next time it writes the lock. Older agd still reads a lock with them, but drops them when it rewrites the lock. The same goes for `pin` lines, new in 0.5.3: agd before it updates a pinned source, and drops the pin.
+agd sorts the lines, so changes to the lock read well in a review. A lock from agd before 0.4.0 has no `commit` lines; agd adds them the next time it writes the lock. Older agd still reads a lock with them, but drops them when it rewrites the lock. The same goes for `pin` lines, new in 0.5.3: agd before it updates a pinned source, and drops the pin. agd writes the lock with LF line endings, and reads it with CRLF ones too, as a Windows checkout may give it.
 
 ## .agd-ignore
 
-You write `.agd-ignore` at the project's root, and commit it. Each line is a path or a pattern; lines starting with `#` are comments.
+You write `.agd-ignore` at the project's root, and commit it. Each line is a path or a pattern; lines starting with `#` are comments. Blank lines, line endings and spaces at line ends don't count.
 
 ```text title=".agd-ignore"
 # No React agent or skill here.
