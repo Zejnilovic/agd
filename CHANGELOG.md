@@ -9,6 +9,7 @@ A bullet can end with the issues it touches: `(#12)` means this release fixes #1
 ## 0.5.4 (2026-12-02)
 
 - `agd verify` reports changes to the files agd manages that no agd command made, for a pull request check: kit text edited by hand, a lock edited to match, a deleted file. With `--base <commit>`, it also warns about a changed `## This project` section, `.agd-ignore` or source, and `--strict` makes those errors. Each problem is one line with its file and line, which agd-action's `mode: verify` shows on the pull request. [Run agd in CI](https://zejnilovic.github.io/agd/guides/ci/) lists every check agd and the action offer. [Check pull requests](https://zejnilovic.github.io/agd/guides/verify/) (#18)
+- Spaces and tabs at line ends no longer count as edits, as line endings and trailing blank lines already didn't. A file an editor trimmed on save still gets updates, and `agd verify` passes it; with `--base`, whitespace in a `## This project` section doesn't count as a change either. [Editors and formatters](https://zejnilovic.github.io/agd/guides/your-changes/#editors-and-formatters) shows an `.editorconfig` section that keeps editors away from installed files, and what it can't stop. (#19)
 
 ## 0.5.3 (2026-11-30)
 

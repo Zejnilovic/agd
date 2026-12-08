@@ -12,7 +12,7 @@ It checks every file in `.agd.lock` against the source, except those [`.agd-igno
 
 | Kind | Level | Means |
 |---|---|---|
-| `kit` | error | The file's kit text differs from the source's. The project's parts don't count: an agent's `model:` and `tools:` lines, and a closing `## This project` section. Neither do line endings. |
+| `kit` | error | The file's kit text differs from the source's. The project's parts don't count: an agent's `model:` and `tools:` lines, and a closing `## This project` section. Neither do line endings, spaces at line ends or trailing blank lines. |
 | `lock` | error | `.agd.lock` lists a file version that isn't the source's. Someone edited the lock, for example to make an edited file look installed. |
 | `deleted` | error | A file agd manages is missing. |
 
@@ -20,7 +20,7 @@ With `--base`, it also compares with that commit, for example a pull request's b
 
 | Kind | Level | Means |
 |---|---|---|
-| `section` | warning | A `## This project` section changed. It's the project's to change, but the agents follow it. |
+| `section` | warning | A `## This project` section changed. It's the project's to change, but the agents follow it. Line endings, spaces at line ends and trailing blank lines don't count. |
 | `ignore` | warning | `.agd-ignore` changed. agd stops managing the files it lists, and verify skips them. |
 | `source` | warning | A source was added or removed, or its URL changed. The other checks trust the lock's sources, so a lock pointed at a fork would pass them. |
 

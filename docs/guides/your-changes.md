@@ -45,7 +45,7 @@ When the source's file has this heading, as agentic-defaults' `AGENTS.md` does, 
 
 ## Edits
 
-Any other change to an installed file is an edit. agd never overwrites an edit: `agd update` leaves the file as it is, and `agd status` lists it as `edited`. Line endings and trailing blank lines don't count.
+Any other change to an installed file is an edit. agd never overwrites an edit: `agd update` leaves the file as it is, and `agd status` lists it as `edited`. Line endings, spaces at line ends and trailing blank lines don't count.
 
 That is safe, but an edited file no longer gets the source's improvements on its own. So put what you can in project parts or in new files, and keep edits for what can't go there.
 
@@ -94,6 +94,28 @@ agd reset .claude/skills/implementation/SKILL.md
 ```
 
 agd puts the file back as the installed release has it. It drops your edits and your `model:` and `tools:` lines, and keeps a "This project" section where the source's file has one. A file you deleted comes back. `agd update` then brings the newer version. `agd reset` without a path resets every installed file. It lists what it would drop and asks first; pass `--yes` to run it without a terminal.
+
+### Editors and formatters
+
+Editors can change a file when you save it: trim spaces at line ends, add a final newline, switch line endings. agd doesn't count those as edits, but they still show up in `git diff` and in pull requests. A formatter that rewrites text, such as Prettier, and a byte order mark (`charset = utf-8-bom`) do make edits.
+
+To keep editors that follow [EditorConfig](https://editorconfig.org) away from the files agd installs, end your `.editorconfig` with a section that names them. For agentic-defaults:
+
+```ini
+# Files agd installs: leave them as the source wrote them. Keep this section last.
+[{.claude/**,AGENTS.md,CLAUDE.md}]
+charset = unset
+end_of_line = unset
+insert_final_newline = false
+trim_trailing_whitespace = false
+```
+
+- Name what agd installs in your project, which `awk '$1 == "file" { print $3 }' .agd.lock` lists: a folder as `<folder>/**`, a single file by its path, such as `.github/agents/reviewer.agent.md`. A folder covers the files later releases add to it; a new single file needs adding.
+- Keep the section last: a later section wins over `[*]`.
+- `.editorconfig` is your project's file, so `agd update` never changes it.
+- These settings stop EditorConfig, not your editor's own settings. VS Code's EditorConfig extension, for example, still trims spaces when `files.trimTrailingWhitespace` is on.
+- List the same paths in your formatter's ignore file, such as `.prettierignore`.
+- Don't list them in `.agd-ignore`: that stops their updates.
 
 ## Files you don't want
 

@@ -1575,6 +1575,23 @@ class AgdUpdateTest(AgdCase):
         self.assertNotIn("edited", status)
         self.assertIn("Nothing to do", status)
 
+    def test_spaces_at_line_ends_dont_count(self):
+        self.release("1.1.0", {self.DEV: self.kit(self.DEV, "Developer rules.\n", "Developer rules.  \nTest first.\t\n")})
+        self.init()
+        write(self.project, self.DEV, self.read(self.DEV).replace("  \n", "\n").replace("\t\n", "\n"))
+        write(self.project, "AGENTS.md",
+              self.read("AGENTS.md").replace("- Rule one.\n", "- Rule one. \n").replace("`make test`: ...", "`make test`: pytest  "))
+        status = self.status()
+        self.assertNotIn("edited", status)
+        self.assertIn("Nothing to do", status)
+        self.release("1.2.0", {self.DEV: self.kit(self.DEV, "Developer rules.", "Developer rules, improved."),
+                               "AGENTS.md": self.kit("AGENTS.md", "- Rule one.", "- Rule one.\n- Rule two.")})
+        self.update()
+        self.assertIn("Developer rules, improved.", self.read(self.DEV))
+        agreement = self.read("AGENTS.md")
+        self.assertIn("- Rule one.\n- Rule two.\n", agreement)
+        self.assertIn("- `make test`: pytest  \n", agreement)
+
     def test_check_exits_1_only_when_an_update_is_due(self):
         self.init()
         self.assertEqual(self.agd("status", "--check").returncode, 0)
@@ -2153,6 +2170,13 @@ class AgdVerifyTest(AgdCase):
         self.assertIn("Checked 9 kit files: 2 errors, 0 warnings.", result.stdout)
         self.assertEqual((self.project / ".agd.lock").read_text(), lock)
 
+    def test_spaces_at_line_ends_pass(self):
+        self.edit(self.DEV, "Developer rules.\n", "Developer rules.  \n")
+        self.edit("AGENTS.md", "- Rule one.\n", "- Rule one.\t\n")
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
+
     def test_project_parts_and_line_endings_pass(self):
         self.edit(self.DEV, "model: haiku\n", "model: opus\ntools: Read, Grep\n")
         self.edit("AGENTS.md", "- `make test`: ...\n", "- `make test`: pytest\n")
@@ -2227,6 +2251,16 @@ class AgdVerifyTest(AgdCase):
         result = self.agd("verify", "--base", "HEAD", "--strict")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(self.problems(result), [["error", "section", f"{self.DEV}:11"], ["error", "section", "AGENTS.md:9"]])
+
+    def test_whitespace_in_a_section_is_no_change(self):
+        self.edit("AGENTS.md", "- `make test`: ...\n", "- `make test`: pytest  \n")
+        self.edit(self.DEV, "Developer rules.\n", "Developer rules.\n\n## This project\n\nUse opus.\t\n")
+        self.commit_project()
+        self.edit("AGENTS.md", "pytest  \n", "pytest\r\n\n\n")
+        self.edit(self.DEV, "Use opus.\t\n", "Use opus.\n")
+        result = self.agd("verify", "--base", "HEAD", "--strict")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [])
 
     def test_a_removed_section_is_a_warning_on_the_file(self):
         self.commit_project()
@@ -2349,6 +2383,13 @@ class AgdResolveTest(AgdCase):
         self.assertRegex(result.stdout, r"reset\s+\.claude/agents/developer\.md")
         self.assertEqual(self.read(self.DEV), self.dev())
         self.assertIn("Nothing to do", self.agd("status").stdout)
+
+    def test_reset_says_when_it_drops_only_whitespace(self):
+        write(self.project, self.DEV, self.dev("Line two.", "Line two.  "))
+        result = self.agd("reset", self.DEV, "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{self.DEV} (drops: whitespace)", result.stdout)
+        self.assertEqual(self.read(self.DEV), self.dev())
 
     def test_reset_of_the_project_restores_kit_files_and_keeps_the_agreements_section(self):
         flask_skill = ".claude/skills/flask/SKILL.md"

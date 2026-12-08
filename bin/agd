@@ -454,12 +454,16 @@ EOF
   return 1
 }
 
-# The parts of a kit file. "kit" is the part the kit owns: the file without CRs, trailing blank lines,
-# the frontmatter's model: line and tools: entry, and, in Markdown, everything from "## This project"
-# down. "body" is the kit part with its model: line, replaced by <model line> when one is given, for
-# merging. "model", "tools" and "section" are the project's parts.
+# The parts of a kit file. "kit" is the part the kit owns, for comparing: the file without CRs, spaces
+# and tabs at line ends, trailing blank lines, the frontmatter's model: line and tools: entry, and, in
+# Markdown, everything from "## This project" down. "body" is the kit part with its line-end spaces and
+# its model: line, replaced by <model line> when one is given, for merging. "model", "tools" and
+# "section" are the project's parts. "plain" is the section as "kit" is the kit part, for comparing.
 parts_awk='
-  function out(line) { if (line == "") { blank++; return } while (blank) { print ""; blank-- } print line }
+  function out(line) {
+    if (want == "kit" || want == "plain") sub(/[ \t]+$/, "", line)
+    if (line == "") { blank++; return } while (blank) { print ""; blank-- } print line
+  }
   BEGIN { own = want == "kit" || want == "body" }
   { sub(/\r$/, "") }
   NR == 1 && $0 == "---" { fm = 1; if (own) out($0); next }
@@ -469,9 +473,9 @@ parts_awk='
   fm && /^model:/ { if (want == "model") print; else if (want == "body") out(model == "" ? $0 : model); next }
   fm && /^tools:/ { tools = 1; if (want == "tools") print; next }
   md && !fm && /^## This project[ \t]*$/ { section = 1 }
-  section { if (want == "section") print; next }
+  section { if (want == "section") print; else if (want == "plain") out($0); next }
   own { out($0) }'
-part() { # <kit|body|model|tools|section> <kit path> <file> [<model line>]
+part() { # <kit|body|model|tools|section|plain> <kit path> <file> [<model line>]
   local md=0
   case "$2" in *.md) md=1 ;; esac
   awk -v want="$1" -v md="$md" -v model="${4:-}" "$parts_awk" "$3"
@@ -684,7 +688,7 @@ dropped() { # <kit path> <project file> <kit file>: what a reset drops, for its 
   part kit "$1" "$2" >"$tmp/d.project"
   part kit "$1" "$3" >"$tmp/d.kit"
   cmp -s "$tmp/d.project" "$tmp/d.kit" || what="${what:+$what, }your edits"
-  echo "${what:-line endings or blank lines}"
+  echo "${what:-whitespace}"
 }
 
 write_lock() { # from $tmp/lock.sources, $tmp/lock.packs, $tmp/lock.files and $tmp/lock.pins (else the lock's pins)
@@ -1766,8 +1770,8 @@ cmd_verify() {
       [ -n "$base" ] || continue
       # A file new since the base had the kit's section, if any.
       at_base "$path" >"$tmp/v.base" || cp "$tmp/v.kit" "$tmp/v.base"
-      part section "$path" "$tmp/v.base" >"$tmp/v.base.section"
-      part section "$path" "$project/$path" >"$tmp/v.section"
+      part plain "$path" "$tmp/v.base" >"$tmp/v.base.section"
+      part plain "$path" "$project/$path" >"$tmp/v.section"
       cmp -s "$tmp/v.base.section" "$tmp/v.section" && continue
       heading=$(awk '{ sub(/\r$/, "") } /^## This project[ \t]*$/ { print NR; exit }' "$project/$path")
       line=""
