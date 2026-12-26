@@ -27,6 +27,22 @@ Each line starts with what happens to the file:
 | `pack` | A pack that is new in the release, or gone from it. |
 | `notes` | The release notes of a release since yours. |
 
+### Files that can run something
+
+agd never runs a kit's files, but you or your agents may. `agd status` and `agd update` mark an `update` or `new` file that can run something, so you know which changes to read first. From agentic-defaults 0.6.0 to 0.8.0:
+
+```text
+update   .claude/skills/context-md/check.sh (a script: read it before it runs)
+update   .claude/skills/implementation/SKILL.md
+```
+
+| Mark | On |
+|---|---|
+| `a script` | A file that is executable, or that starts with `#!`. |
+| `can run commands` | Settings that say what your tools run: `.claude/settings*.json`, files in `.claude/hooks/` and `.github/hooks/`, `.cursor/hooks.json`, and the MCP server lists `.mcp.json`, `.vscode/mcp.json` and `.cursor/mcp.json`. Also an agent or skill with `hooks:` in its front matter. |
+
+It's a fixed rule, not a verdict: a mark doesn't mean a file is harmful, and a file without one can still tell an agent to run a command.
+
 ## Update
 
 ```bash

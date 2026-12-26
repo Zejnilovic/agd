@@ -683,6 +683,23 @@ notes() { # <url> <from> <to> <cache>: links to the notes of each release after 
   done
 }
 
+runs_note() { # <path> <mode> <blob> <cache>: what follows the path of a file that can run something, or nothing. A fixed
+  # rule, not a judgment. The mode isn't enough: a kit can ship scripts that aren't executable, for bash <script>.
+  local first="" sets=" (can run commands: read it before it does)"
+  case "$1" in
+    .claude/settings*.json|.claude/hooks/*|.github/hooks/*|.cursor/hooks.json|.mcp.json|.vscode/mcp.json|.cursor/mcp.json)
+      echo "$sets"; return ;;
+  esac
+  git -C "$4" cat-file blob "$3" >"$tmp/runs.blob" </dev/null
+  IFS= read -r first <"$tmp/runs.blob" 2>/dev/null
+  case "$2:$first" in 100755:*|*:'#!'*) echo " (a script: read it before it runs)"; return ;; esac
+  # An agent or skill can set hooks in its front matter.
+  case "$1" in *.md)
+    ! awk '{ sub(/\r$/, "") } NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+      /^["\047]?hooks["\047]?[ \t]*:/ { found = 1; exit } END { exit !found }' "$tmp/runs.blob" || echo "$sets" ;;
+  esac
+}
+
 model_note() { # <path> <project's model> <installed kit's> <target kit's>
   if [ "$4" != "$3" ]; then
     echo "model    $1: kept $2; the kit now suggests $4 (was $3)"
@@ -1209,8 +1226,8 @@ cmd_status() {
     examine "$name" "$v" "$now" "$cache"
     while read -r kind path a b c; do
       case "$kind" in
-        update) echo "update   $path"; due=1 ;;
-        new) echo "new      $path"; due=1 ;;
+        update) echo "update   $path$(runs_note "$path" "$c" "$b" "$cache")"; due=1 ;;
+        new) echo "new      $path$(runs_note "$path" "$b" "$a" "$cache")"; due=1 ;;
         remove) echo "removed  $path (no longer in the kit: $agd update deletes it)"; due=1 ;;
         orphan) echo "removed  $path (no longer in the kit, but it has your changes: $agd update keeps it as yours)"; due=1 ;;
         ignored) echo "ignored  $path (listed in $ignore_file: $agd update stops managing it and keeps the file)"; due=1 ;;
@@ -1376,12 +1393,12 @@ cmd_update() {
           compose "$path" "$tmp/u.new" "$dst" "$tmp/u.installed" >"$tmp/u.out" && cat "$tmp/u.out" >"$dst" || die "can't write $path"
           [ "$c" != 100755 ] || chmod +x "$dst"
           echo "file $name $path $b" >>"$tmp/lock.files"
-          echo "updated  $path"; updated=$((updated + 1)) ;;
+          echo "updated  $path$(runs_note "$path" "$c" "$b" "$cache")"; updated=$((updated + 1)) ;;
         new)
           mkdir -p "$(dirname "$dst")" && git -C "$cache" cat-file blob "$a" >"$dst" </dev/null || die "can't write $path"
           [ "$b" != 100755 ] || chmod +x "$dst"
           echo "file $name $path $a" >>"$tmp/lock.files"
-          echo "added    $path"; added=$((added + 1)) ;;
+          echo "added    $path$(runs_note "$path" "$b" "$a" "$cache")"; added=$((added + 1)) ;;
         remove)
           rm -f "$dst" && prune "$(dirname "$dst")"
           echo "removed  $path"; removed=$((removed + 1)) ;;

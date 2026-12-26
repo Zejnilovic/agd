@@ -80,7 +80,7 @@ update   .claude/agents/security-reviewer.md
 edited   .claude/skills/implementation/SKILL.md, newer version available: see agd diff .claude/skills/implementation/SKILL.md, then agd merge or agd reset it
 ...
 new      .claude/skills/session-retro/SKILL.md
-new      .claude/skills/session-retro/stats.sh
+new      .claude/skills/session-retro/stats.sh (a script: read it before it runs)
 ```
 
 Here the project installed core from 0.4.0, then chose opus for the reviewer and edited the implementation skill.

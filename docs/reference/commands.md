@@ -45,7 +45,7 @@ Starts managing a copy of a source made by hand or by agentic-defaults' old `scr
 agd status [--check]
 ```
 
-Shows what `agd update` would do, file by file, and links the release notes of GitHub sources. It writes nothing in the project. With `--check`, it exits with 1 when an update is due, for CI. [The lines it prints](../guides/updates.md#check-what-would-change). In a project, it also [notes a skill or agent](../guides/home.md#next-to-a-projects-own-kit) that differs from the copy in your home folder, without changing the exit code.
+Shows what `agd update` would do, file by file, and links the release notes of GitHub sources. Like `update`, it [marks files that can run something](../guides/updates.md#files-that-can-run-something). It writes nothing in the project. With `--check`, it exits with 1 when an update is due, for CI. [The lines it prints](../guides/updates.md#check-what-would-change). In a project, it also [notes a skill or agent](../guides/home.md#next-to-a-projects-own-kit) that differs from the copy in your home folder, without changing the exit code.
 
 ## update
 

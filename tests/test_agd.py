@@ -1687,6 +1687,55 @@ class AgdUpdateTest(AgdCase):
     def locked_sha(self, rel):
         return next((line.split()[3] for line in self.lock_lines("file") if line.split()[2] == rel), None)
 
+    SCRIPT = " (a script: read it before it runs)"
+    RUNS = " (can run commands: read it before it does)"
+
+    def assert_marks(self, marks):
+        """What status and update say after the path, for each path in marks."""
+        for output in (self.status(), self.update()):
+            said = {line.split()[1]: line.split(None, 1)[1].partition(" ")[1:] for line in output.splitlines()
+                    if line.split()[0] in ("update", "updated", "new", "added")}
+            self.assertEqual({path: "".join(rest) for path, rest in said.items() if path in marks}, marks, output)
+
+    def test_scripts_that_change_or_arrive_are_marked(self):
+        check, plain, tool = (f".claude/skills/implementation/{name}" for name in ("check.sh", "plain.sh", "tool"))
+        self.release("1.1.0", {plain: "#!/bin/sh\necho 1\n"})
+        self.init()
+        # check.sh is executable; the others aren't, but say what runs them.
+        self.release("1.2.0", {check: "echo no first line\n", plain: "#!/bin/sh\necho 2\n", tool: "#!/usr/bin/env python3\n",
+                               ".claude/skills/implementation/notes.md": "Run it with:\n#!/bin/sh\n", **self.improved()})
+        self.assert_marks({check: self.SCRIPT, plain: self.SCRIPT, tool: self.SCRIPT,
+                           ".claude/skills/implementation/notes.md": "", self.DEV: ""})
+
+    def test_files_that_set_what_runs_are_marked(self):
+        settings = [".claude/settings.json", ".claude/hooks/check.json", ".github/hooks/check.json", ".cursor/hooks.json",
+                    ".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json"]
+        packs = self.PACKS.replace("  CLAUDE.md\n", "  CLAUDE.md\n" + "".join(f"  {path}\n" for path in settings))
+        self.release("1.1.0", {settings[0]: "{}\n"}, packs=self.PACKS.replace("  CLAUDE.md\n", f"  CLAUDE.md\n  {settings[0]}\n"))
+        self.init()
+        self.release("1.2.0", {path: '{"hooks": {}}\n' for path in settings}, packs=packs)
+        self.assert_marks({path: self.RUNS for path in settings})
+
+    def test_an_agent_or_skill_with_hooks_is_marked(self):
+        self.init()
+        hooks = "hooks:\n  PreToolUse:\n    - matcher: Bash\n"
+        self.release("1.1.0", {
+            self.DEV: self.kit(self.DEV, "model: haiku\n", "model: haiku\n" + hooks),
+            self.FLASK_SKILL: self.kit(self.FLASK_SKILL, "Flask.\n", "Flask.\n\n---\n\nhooks: are explained here.\n"),
+        })
+        self.assert_marks({self.DEV: self.RUNS, self.FLASK_SKILL: ""})
+
+    def test_a_changed_script_left_alone_or_removed_is_not_marked(self):
+        check, gone = ".claude/skills/implementation/check.sh", ".claude/skills/implementation/gone.sh"
+        self.release("1.1.0", {gone: "#!/bin/sh\n"})
+        self.init()
+        write(self.project, check, "#!/bin/sh\necho ours\n")
+        self.release("1.2.0", {check: "#!/bin/sh\necho theirs\n", gone: None})
+        for output in (self.status(), self.update()):
+            self.assertIn(check, output)
+            self.assertIn(gone, output)
+            self.assertNotIn("before it", output)
+
     def test_unchanged_file_gets_the_new_version(self):
         self.init()
         self.release("1.1.0", self.improved())
