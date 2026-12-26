@@ -10,6 +10,7 @@ A bullet can end with the issues it touches: `(#12)` means this release fixes #1
 
 - `agd verify --base` warns when an agent's `tools:` line changed since that commit, and names the tools the agent gained and lost, so a pull request can't quietly let a reviewer run commands. A removed line warns too, since an agent without one may get every tool. `--strict` makes it an error, so a check that uses it can now fail on such a change. [Check pull requests](https://zejnilovic.github.io/agd/guides/verify/) (#21)
 - `agd status` and `agd update` mark changed and new files that can run something: scripts, also those without the executable bit, hook and MCP server settings, and agents or skills with `hooks:` in their front matter. The marks show in the automatic-updates pull request too. [Files that can run something](https://zejnilovic.github.io/agd/guides/updates/#files-that-can-run-something) (#22)
+- `agd init`, `adopt`, `pin` and `unpin` take a source on another git host by name: `git.corp.example/team/kit` is `https://git.corp.example/team/kit.git`, with nested groups too, as on GitLab. The host needs a dot, and a folder with that path comes first. `.agd.lock` keeps the full URL, as before. [A kit on your own git host](https://zejnilovic.github.io/agd/guides/company-networks/#a-kit-on-your-own-git-host) (#5)
 
 ## 0.5.7 (2026-12-26)
 

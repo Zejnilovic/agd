@@ -748,9 +748,9 @@ class AgdInitTest(AgdCase):
 class AgdAnySourceTest(AgdCase):
     """agd with sources other than agentic-defaults, and the project file names."""
 
-    def github(self, repo, path):
-        """Makes https://github.com/<repo>.git fetch from the local path."""
-        url = f"https://github.com/{repo}.git"
+    def github(self, repo, path, host="github.com"):
+        """Makes https://<host>/<repo>.git fetch from the local path."""
+        url = f"https://{host}/{repo}.git"
         self.env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{path}.insteadOf", "GIT_CONFIG_VALUE_0": url})
         return url
 
@@ -845,6 +845,44 @@ class AgdAnySourceTest(AgdCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.lock_lines("source"), [f"source team-kit {url} 1.0.0"])
         self.assertTrue((self.project / ".claude/agents/developer.md").is_file())
+
+    def test_init_from_a_name_with_a_host(self):
+        self.release("1.0.0")
+        self.release("1.1.0")
+        for host, repo, given in (("git.corp.example", "team/team-kit", "git.corp.example/team/team-kit@1.0.0"),
+                                  ("gitlab.example.com", "group/sub-group/team-kit", "gitlab.example.com/group/sub-group/team-kit.git@1.0.0"),
+                                  ("github.com", "example/team-kit", "github.com/example/team-kit@1.0.0")):
+            with self.subTest(given):
+                url = self.github(repo, self.source, host)
+                result = self.agd("init", given)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.lock_lines("source"), [f"source team-kit {url} 1.0.0"])
+                # Other commands take the name as init was given it.
+                name = given.removesuffix("@1.0.0")
+                self.assertEqual(self.agd("pin", name).returncode, 0)
+                self.assertEqual(self.lock_lines("pin"), ["pin team-kit"])
+                completion = subprocess.run([BASH, str(AGD), "__complete", "init", f"{name}@"], cwd=self.project, env=self.env,
+                                            stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                self.assertEqual(sorted(completion.stdout.split()), [f"{name}@1.0.0", f"{name}@1.1.0"])
+                self.assertEqual(self.agd("uninstall", "--yes").returncode, 0)
+
+    def test_a_folder_comes_before_a_name_with_a_host(self):
+        self.release("1.0.0")
+        folder = self.project / "git.corp.example/team/team-kit"
+        run(["git", "clone", "-q", str(self.source), str(folder)], self.project)
+        result = subprocess.run([BASH, str(AGD), "init", "git.corp.example/team/team-kit"], cwd=self.project, env=self.env,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(self.lock_lines("source")[0], r"^source team-kit /.*/git\.corp\.example/team/team-kit 1\.0\.0$")
+
+    def test_a_path_that_is_no_name_with_a_host_is_refused(self):
+        for given in ("team/sub/team-kit", "git.corp.example/../team-kit", "git.corp.example//team-kit", "git.corp.example/team/..",
+                      "-git.corp.example/team/team-kit", ".example/team/team-kit"):
+            with self.subTest(given):
+                result = self.agd("init", given)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn("can't fetch", result.stderr)
+        self.assertIn("host/owner/repo", self.agd("init", "team/sub/team-kit").stderr)
 
     def test_init_from_a_local_path_says_it_works_only_here(self):
         self.release("1.0.0")

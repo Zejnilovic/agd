@@ -2,6 +2,22 @@
 
 agd reaches sources only through git, so it works wherever your git does: through an internal mirror, a proxy, or with no network at all. Tokens for private sources are in [the FAQ](../faq.md#can-a-source-be-private).
 
+## A kit on your own git host
+
+Name it with its host, for example a GitLab, Bitbucket or GitHub Enterprise server:
+
+```bash
+agd init git.corp.example/team/team-kit
+```
+
+agd fetches `https://git.corp.example/team/team-kit.git`, and `.agd.lock` keeps that URL. When you reach the host over SSH, tell git once:
+
+```bash
+git config --global url."git@git.corp.example:".insteadOf https://git.corp.example/
+```
+
+The lock then still has the `https` URL, so it also works for people and CI that use tokens. For a server on another port, or that needs `http`, give the full URL.
+
 ## An internal mirror
 
 When your company mirrors GitHub, tell git to fetch from the mirror instead:

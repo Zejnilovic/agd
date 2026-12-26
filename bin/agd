@@ -5,11 +5,11 @@
 # Usage: agd [-C <dir> | --home] [--offline] <command>
 #   init [<source>][@<version>|@<commit>] [--latest] [--with <pack>,...] [--yes]
 #                             install the latest release of agentic-defaults, or of <source>: a
-#                             GitHub owner/repo, a git URL or a local folder. @ picks a release or a
-#                             commit; --latest the newest commit on the default branch, for a source
-#                             that doesn't tag releases. In a terminal, asks which packs (in fzf when it
-#                             is installed); --with installs only the named packs, --yes or no terminal
-#                             every pack. Packs come with the packs they require
+#                             GitHub owner/repo, host/owner/repo elsewhere, a git URL or a local folder.
+#                             @ picks a release or a commit; --latest the newest commit on the default
+#                             branch, for a source that doesn't tag releases. In a terminal, asks which
+#                             packs (in fzf when it is installed); --with installs only the named packs,
+#                             --yes or no terminal every pack. Packs come with the packs they require
 #   adopt [<source>][@<version>|@<commit>] [--latest]
 #                             start managing a copy made by hand or by scripts/sync.sh, without
 #                             changing a file; the version comes from AGENTS.md unless given
@@ -319,11 +319,12 @@ packs_root() { # reads packs.txt: the folder its files are in, ending in /, or n
   case "$r" in .|"") echo "" ;; */) echo "$r" ;; *) echo "$r/" ;; esac
 }
 
-# The source a user names: a git URL, a local path, or a GitHub owner/repo. Prints "<name> <url>".
+# The source a user names: a git URL, a local path, a GitHub owner/repo, or host/owner/repo for another host, where a
+# dot in the host tells it from a path, and groups can nest, as on GitLab. Prints "<name> <url>".
 resolve_source() { # <source>
-  local url name
+  local url name part='[A-Za-z0-9_.-]+' unknown="$1 isn't a git URL, a local path or a GitHub owner/repo, or host/owner/repo for another host"
   case "$1" in
-    *[[:space:]]*) die "$1 isn't a git URL, a local path or a GitHub owner/repo" ;;
+    *[[:space:]]*) die "$unknown" ;;
     *://*|git@*) url=$1 ;;
     /*|./*|../*) url=$(cd "$1" 2>/dev/null && pwd) || die "no folder $1" ;;
     *)
@@ -333,9 +334,14 @@ resolve_source() { # <source>
         echo "${name%.git} $url"
         return
       fi
-      printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
-        || die "$1 isn't a git URL, a local path or a GitHub owner/repo"
-      url=https://github.com/${1%.git}.git ;;
+      if printf '%s\n' "$1" | grep -Eq "^$part/$part\$"; then
+        url=https://github.com/${1%.git}.git
+      elif printf '%s\n' "$1" | grep -Eq "^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+(/$part){2,}\$" \
+        && ! printf '%s\n' "$1" | grep -Eq '/\.\.?(/|$)'; then
+        url=https://${1%.git}.git
+      else
+        die "$unknown"
+      fi ;;
   esac
   name=$(basename "$url")
   echo "${name%.git} $url"
@@ -1251,7 +1257,7 @@ cmd_status() {
 }
 
 # The source here that pin and unpin name: its name, the source as init was given it, or the only one.
-pinned_source() { # <name, owner/repo, URL or folder, or nothing>
+pinned_source() { # <name, owner/repo, host/owner/repo, URL or folder, or nothing>
   local url
   if [ -z "$1" ]; then
     [ "$(grep -c '^source ' "$(lock_path)")" = 1 ] \

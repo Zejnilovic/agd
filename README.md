@@ -90,7 +90,7 @@ Commit `.agd.lock` with the files, so your team gets the same setup. The [quick 
 
 | Command | Does |
 |---|---|
-| `agd init [<source>][@<version>\|@<commit>] [--latest] [--with <packs>] [--yes]` | Installs a source: a GitHub `owner/repo`, a git URL or a local folder. In a project that is set up, adds another source. |
+| `agd init [<source>][@<version>\|@<commit>] [--latest] [--with <packs>] [--yes]` | Installs a source: a GitHub `owner/repo`, a `host/owner/repo` elsewhere, a git URL or a local folder. In a project that is set up, adds another source. |
 | `agd adopt [@<version>]` | Starts managing a copy of agentic-defaults made by hand or by its old `sync.sh`, without changing a file. |
 | `agd status [--check]` | Shows what `agd update` would do. `--check` exits 1 when an update is due, for CI. |
 | `agd update [--to [<source>@]<version>\|<commit> \| --latest [<source>]]` | Updates every source to its latest release, or one source to the given one. `--latest` takes the newest commit, for a source that doesn't tag releases. |

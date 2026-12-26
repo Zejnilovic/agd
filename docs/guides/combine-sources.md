@@ -10,10 +10,11 @@ In a project that is already set up, `agd init` with a source adds it:
 agd init your-org/team-kit
 ```
 
-A source can be a GitHub `owner/repo`, any git URL, or a local folder:
+A source can be a GitHub `owner/repo`, a `host/owner/repo` on another git host, any git URL, or a local folder:
 
 ```bash
 agd init your-org/team-kit@1.2.0                       # a given release
+agd init gitlab.example.com/platform/team-kit          # another git host, over https
 agd init git@gitlab.example.com:platform/team-kit.git  # any git URL
 agd init ~/work/team-kit                               # a local folder, to try it
 ```
