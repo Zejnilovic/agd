@@ -65,7 +65,7 @@
 # Docs: https://zejnilovic.github.io/agd
 
 set -u
-version=0.5.6
+version=0.5.7
 default_name=agentic-defaults
 default_url=${AGD_SOURCE:-https://github.com/Zejnilovic/agentic-defaults.git}
 lock_file=.agd.lock
@@ -538,6 +538,7 @@ taken_skill_note() { # <path>
 
 # Compares the project with release <target> of a source and writes what an update would do to
 # $tmp/actions, one "<action> <path> [<details>]" line each, and the packs it selects to $tmp/selected.
+# The files it adds and removes also go to $tmp/planned, for the sources examined after it.
 examine() { # <name> <installed version> <target version> <cache>
   local name=$1 base=$2 target=$3 cache=$4 path sha mode new dst changed parts bm pm nm tools kind
   load "$cache" "$base" base
@@ -605,7 +606,7 @@ examine() { # <name> <installed version> <target version> <cache>
     awk -v p="$path" '$1 == p { found = 1 } END { exit !found }' "$tmp/locked" && continue
     is_ignored "$path" "$name" && continue
     if [ "$at_home" = 1 ] && ! home_allows "$path"; then echo "outside $path"
-    elif [ -e "$project/$path" ]; then echo "taken $path"
+    elif will_exist "$path"; then echo "taken $path"
     else echo "new $path $new $mode"; fi
   done <"$tmp/target.selected" >"$tmp/arriving"
   awk '{ print $1 }' "$tmp/target.selected" >"$tmp/kit.paths"
@@ -615,6 +616,31 @@ examine() { # <name> <installed version> <target version> <cache>
     if [ "$kind" = new ] && in_taken_skill "$path"; then echo "skill-taken $path"
     else echo "$kind $path $new $mode"; fi
   done <"$tmp/arriving" >>"$tmp/actions"
+  awk '$1 == "new" || $1 == "remove" { print $1, $2 }' "$tmp/actions" >>"$tmp/planned"
+}
+
+will_exist() { # <path>: succeeds when the project has the path once the sources examined so far are updated
+  case "$(awk -v p="$1" '$2 == p { kind = $1 } END { print kind }' "$tmp/planned" 2>/dev/null)" in
+    new) return 0 ;;
+    remove) return 1 ;;
+    *) [ -e "$project/$1" ] ;;
+  esac
+}
+
+check_writable() { # <updated|installed|added>: stops when agd can't write a file, before it writes any. Reads "<kind> <path>"
+  # lines: update, new, install and replace write the path, remove deletes it, and other kinds don't touch it.
+  local kind path rest d
+  while read -r kind path rest; do
+    case "$kind" in update|new|install|replace|remove) ;; *) continue ;; esac
+    if [ "$kind" != remove ] && [ -e "$project/$path" ]; then
+      [ -w "$project/$path" ] || die "can't write $path, so nothing was $1"
+      continue
+    fi
+    d=$(dirname "$project/$path")
+    while [ ! -e "$d" ]; do d=$(dirname "$d"); done
+    [ -d "$d" ] && [ -w "$d" ] \
+      || die "can't $([ "$kind" = remove ] && echo remove || echo add) $path: ${d#"$project"/} isn't a folder agd can write to, so nothing was $1"
+  done
 }
 
 notes() { # <url> <from> <to> <cache>: links to the notes of each release after <from> up to <to>, for GitHub sources
@@ -676,7 +702,7 @@ locked() { # <path>: prints "<source> <blob>" for a file agd manages, or fails
 
 set_lock_sha() { # <source> <path> <blob>: records a new installed version of one file
   awk -v s="$1" -v p="$2" -v h="$3" '$1 == "file" && $2 == s && $3 == p { $4 = h } { print }' "$(lock_path)" \
-    >"$tmp/lock.new" && cat "$tmp/lock.new" >"$project/$lock_file"
+    >"$tmp/lock.new" && cat "$tmp/lock.new" >"$project/$lock_file" || die "can't write $lock_file, so it doesn't record this change"
 }
 
 reset_copy() { # <kit path> <kit file> <project file>: the kit file, with the project's section where the kit has one
@@ -714,7 +740,7 @@ write_lock() { # from $tmp/lock.sources, $tmp/lock.packs, $tmp/lock.files and $t
     awk 'FILENAME == ARGV[1] { s[$2] = 1; next } $1 == "pin" && ($2 in s)' "$tmp/lock.sources" "$tmp/lock.pins" | LC_ALL=C sort -u
     LC_ALL=C sort "$tmp/lock.packs"
     LC_ALL=C sort "$tmp/lock.files"
-  } >"$project/$lock_file"
+  } >"$project/$lock_file" || die "can't write $lock_file, so it doesn't record this change"
 }
 
 # What init and adopt are given: [<source>][@<version>|@<commit>]. A git@host:... URL keeps its @.
@@ -1002,6 +1028,8 @@ cmd_init() {
     } >&2
     exit 2
   fi
+  { echo "install $lock_file"; awk '{ print $1, $4 }' "$tmp/plan"; } >"$tmp/writes"
+  check_writable installed <"$tmp/writes"
   if [ -s "$tmp/asks" ]; then
     cat "$tmp/asks"
     if [ "$yes" = 0 ]; then
@@ -1016,6 +1044,8 @@ cmd_init() {
     fi
   fi
 
+  # As in cmd_update: without the lock, the next init would take agd's own files for the project's.
+  trap '' INT TERM HUP
   while read -r kind mode sha path owner; do
     dst=$project/$path
     mkdir -p "$(dirname "$dst")" && git -C "$cache" cat-file blob "$sha" >"$dst" </dev/null || die "can't write $path"
@@ -1032,6 +1062,7 @@ cmd_init() {
   echo "source $name $url $v" >>"$tmp/lock.sources"
   printf '%s\n' "$wanted" | sed "s/^/pack $name /" >>"$tmp/lock.packs"
   write_lock
+  trap - INT TERM HUP
 
   echo "Installed $name $(label "$v"): $(count "$added" file) from the packs $(echo $wanted)."
   [ "$taken" = 0 ] || echo "$taken taken: $taken_files already use those paths or their skill folders, so agd left them alone."
@@ -1224,7 +1255,7 @@ cmd_unpin() {
 
 cmd_update() {
   need_lock
-  local name url v cache target kind path a b c dst updated added removed only=""
+  local n=0 name url v cache target kind path a b c dst updated added removed only=""
   sources >"$tmp/sources"
   if [ "$to_latest" = 1 ]; then
     only=$arg
@@ -1244,11 +1275,54 @@ cmd_update() {
       [ "$(grep -c . "$tmp/sources")" -le 1 ] \
         || die "this project has several sources: name the one to move, for example --to $(tail -1 "$tmp/sources" | cut -d' ' -f1)@$to" ;;
   esac
+  # Decide everything before writing anything, so a source that can't be updated leaves the project as it was.
+  # $tmp/u.plan has a "<number> <name> <url> <installed> <target>" line for each source, with the target - for one
+  # that stays, and $tmp/u.<number>.* what to do and say about it.
+  echo "update $lock_file" | check_writable updated || exit 2
+  : >"$tmp/u.plan"
+  while read -r name url v; do
+    n=$((n + 1)) target=-
+    : >"$tmp/u.$n.before"
+    : >"$tmp/u.$n.after"
+    if [ -z "$only" ] || [ "$name" = "$only" ]; then
+      cache=$(cache_of "$url")
+      refresh "$url" "$cache"
+      if [ -z "$to" ] && [ "$to_latest" = 0 ] && pinned "$name"; then
+        { pin_note "$name" "$cache" "$v" "$(latest "$cache")"
+          ! is_commit "$v" || latest_note "$name" "$url" "$cache" "$v"; } >"$tmp/u.$n.before"
+      else
+        if [ "$to_latest" = 1 ]; then
+          target=$(tip_commit "$url" "$cache") || die "$url has no commits on its default branch"
+        elif [ -n "$to" ]; then
+          target=$(resolve_ref "$url" "$cache" "$to") || exit 2
+          # Naming the release accepts its tag as it is now, even if it moved.
+          is_commit "$target" || echo "$name $(tag_commit "$cache" "$target")" >>"$tmp/accepted"
+        else
+          check_tag "$name" "$url" "$cache" "$v"
+          target=$(newest "$cache" "$v" "$name")
+          [ "$target" != "$v" ] || ! is_commit "$v" || [ -z "$(latest "$cache")" ] \
+            || commit_note "$name" "$cache" "$v" "$(latest "$cache")" >"$tmp/u.$n.before"
+          ! is_commit "$target" || latest_note "$name" "$url" "$cache" "$target" >"$tmp/u.$n.after"
+        fi
+        if newer "$target" "$v"; then notes "$url" "$v" "$target" "$cache" >>"$tmp/u.$n.before"; fi
+        examine "$name" "$v" "$target" "$cache"
+        check_writable updated <"$tmp/actions"
+        mv "$tmp/actions" "$tmp/u.$n.actions"
+        mv "$tmp/selected" "$tmp/u.$n.selected"
+      fi
+    fi
+    echo "$n $name $url $v $target" >>"$tmp/u.plan"
+  done <"$tmp/sources"
+
+  # Stopping between the files and the lock would make the next update take agd's own changes for the project's,
+  # so a stop signal waits. Nothing below reaches the network.
+  trap '' INT TERM HUP
   : >"$tmp/lock.sources"
   : >"$tmp/lock.packs"
   : >"$tmp/lock.files"
-  while read -r name url v; do
-    if [ -n "$only" ] && [ "$name" != "$only" ]; then
+  while read -r n name url v target; do
+    cat "$tmp/u.$n.before"
+    if [ "$target" = - ]; then
       echo "source $name $url $v" >>"$tmp/lock.sources"
       awk -v s="$name" '$1 == "pack" && $2 == s' "$(lock_path)" >>"$tmp/lock.packs"
       awk -v s="$name" '$1 == "file" && $2 == s' "$(lock_path)" >>"$tmp/lock.files"
@@ -1256,28 +1330,6 @@ cmd_update() {
     fi
     updated=0 added=0 removed=0
     cache=$(cache_of "$url")
-    refresh "$url" "$cache"
-    if [ -z "$to" ] && [ "$to_latest" = 0 ] && pinned "$name"; then
-      pin_note "$name" "$cache" "$v" "$(latest "$cache")"
-      ! is_commit "$v" || latest_note "$name" "$url" "$cache" "$v"
-      echo "source $name $url $v" >>"$tmp/lock.sources"
-      awk -v s="$name" '$1 == "pack" && $2 == s' "$(lock_path)" >>"$tmp/lock.packs"
-      awk -v s="$name" '$1 == "file" && $2 == s' "$(lock_path)" >>"$tmp/lock.files"
-      continue
-    fi
-    if [ "$to_latest" = 1 ]; then
-      target=$(tip_commit "$url" "$cache") || die "$url has no commits on its default branch"
-    elif [ -n "$to" ]; then
-      target=$(resolve_ref "$url" "$cache" "$to") || exit 2
-      # Naming the release accepts its tag as it is now, even if it moved.
-      is_commit "$target" || echo "$name $(tag_commit "$cache" "$target")" >>"$tmp/accepted"
-    else
-      check_tag "$name" "$url" "$cache" "$v"
-      target=$(newest "$cache" "$v" "$name")
-      [ "$target" != "$v" ] || ! is_commit "$v" || [ -z "$(latest "$cache")" ] || commit_note "$name" "$cache" "$v" "$(latest "$cache")"
-    fi
-    if newer "$target" "$v"; then notes "$url" "$v" "$target" "$cache"; fi
-    examine "$name" "$v" "$target" "$cache"
     while read -r kind path a b c; do
       dst=$project/$path
       case "$kind" in
@@ -1312,13 +1364,14 @@ cmd_update() {
         newpack) echo "pack     $path is new in $name $(label "$target"): $agd add $path installs it" ;;
         model) [ "$b" = "$c" ] || model_note "$path" "$a" "$b" "$c" ;;
       esac
-    done <"$tmp/actions"
+    done <"$tmp/u.$n.actions"
     echo "source $name $url $target" >>"$tmp/lock.sources"
-    sed "s/^/pack $name /" "$tmp/selected" >>"$tmp/lock.packs"
+    sed "s/^/pack $name /" "$tmp/u.$n.selected" >>"$tmp/lock.packs"
     echo "$name is at $(label "$target"): $updated updated, $added added, $removed removed."
-    if [ "$to_latest" = 0 ] && [ -z "$to" ] && is_commit "$target"; then latest_note "$name" "$url" "$cache" "$target"; fi
-  done <"$tmp/sources"
+    cat "$tmp/u.$n.after"
+  done <"$tmp/u.plan"
   write_lock
+  trap - INT TERM HUP
   advise "Review the changes with git diff, and commit $lock_file with them."
 }
 
@@ -1363,7 +1416,7 @@ untouched() { # <path> <installed blob> <cache>: succeeds when the project's cop
 
 cmd_add() {
   need_lock
-  local pack mode sha path dst added=0
+  local pack kind mode sha path dst added=0
   find_pack "$arg"
   awk -v s="$pack_source" '$1 == "pack" && $2 == s { print $3 }' "$(lock_path)" >"$tmp/have"
   if grep -qx -- "$pack_name" "$tmp/have"; then
@@ -1381,27 +1434,35 @@ cmd_add() {
     [ ! -e "$project/$path" ] || echo "$path"
   done <"$tmp/kit.paths" >"$tmp/taken.paths"
   taken_skills "$tmp/kit.paths" "$tmp/taken.paths" "$tmp/lock.files" >"$tmp/taken.skills"
+  echo "update $lock_file" >"$tmp/writes"
   while read -r pack mode sha path; do
     grep -qx -- "$pack" "$tmp/adding" || continue
     grep -qxF -- "$path" "$tmp/have.files" && continue
     is_ignored "$path" "$pack_source" && continue
-    dst=$project/$path
-    if [ -e "$dst" ]; then
+    if [ -e "$project/$path" ]; then
       echo "taken    $path ($taken_file has this path, so the kit's isn't installed)"
-      continue
-    fi
-    if in_taken_skill "$path"; then
+    elif in_taken_skill "$path"; then
       taken_skill_note "$path"
-      continue
+    else
+      echo "new $path $sha $mode" >>"$tmp/writes"
     fi
+  done <"$tmp/pk.files"
+  check_writable added <"$tmp/writes"
+
+  # As in cmd_update: without the lock, the next add would take agd's own files for the project's.
+  trap '' INT TERM HUP
+  while read -r kind path sha mode; do
+    [ "$kind" = new ] || continue
+    dst=$project/$path
     mkdir -p "$(dirname "$dst")" && git -C "$pack_cache" cat-file blob "$sha" >"$dst" </dev/null || die "can't write $path"
     [ "$mode" != 100755 ] || chmod +x "$dst"
     echo "file $pack_source $path $sha" >>"$tmp/lock.files"
     echo "added    $path"
     added=$((added + 1))
-  done <"$tmp/pk.files"
+  done <"$tmp/writes"
   sed "s/^/pack $pack_source /" "$tmp/adding" >>"$tmp/lock.packs"
   write_lock
+  trap - INT TERM HUP
   echo "Added the packs $(echo $(cat "$tmp/adding")) from $pack_source $(label "$pack_ref"): $(count "$added" file)."
   advise "Commit $lock_file along with the new files."
 }
@@ -1702,7 +1763,7 @@ at_base() { # <path>: the file at --base, or fails when it has none
 
 cmd_verify() {
   need_lock
-  local name url v cache ref root n path sha kit line heading was f since remote level=warning errors=0 warnings=0 files=0
+  local name url v cache ref root n path sha kit known line heading was f since remote level=warning errors=0 warnings=0 files=0
   [ "$strict" = 0 ] || level=error
   since=$base
   ! is_commit "$base" || since=$(printf '%s' "$base" | cut -c1-7)
@@ -1765,13 +1826,29 @@ cmd_verify() {
       is_ignored "$path" "$name" && continue
       files=$((files + 1))
       kit=$(awk -v p="$path" '$3 == p { print $2; exit }' "$tmp/v.blobs")
-      if [ -z "$kit" ]; then
+      # agd update keeps the installed version of a file the project edited or deleted, so a version that the source
+      # has elsewhere is no sign of a hand-edited lock.
+      known=0
+      ! git -C "$cache" cat-file -e "$sha^{blob}" 2>/dev/null </dev/null || known=1
+      if [ -z "$kit" ] && [ "$known" = 0 ]; then
         problem error lock "$lock_file:$n" "$name $(label "$v") has no $path, which the lock lists: the lock was edited by hand"
-      elif [ "$kit" != "$sha" ]; then
+      elif [ -z "$kit" ] && [ -e "$project/$path" ]; then
+        problem error lock "$lock_file:$n" "$name $(label "$v") has no $path, which the lock still lists: $agd update settles it"
+      elif [ -z "$kit" ]; then
+        problem error lock "$lock_file:$n" "$name $(label "$v") has no $path, which the lock still lists: list it in $ignore_file, and $agd update drops it from the lock"
+      elif [ "$kit" != "$sha" ] && [ "$known" = 0 ]; then
         problem error lock "$lock_file:$n" "the lock's blob of $path isn't the one in $name $(label "$v"): the lock was edited by hand"
+      elif [ "$kit" != "$sha" ] && [ -e "$project/$path" ]; then
+        problem error lock "$lock_file:$n" "the lock has another version of $path than $name $(label "$v"), as after an update that left your edited file alone: settle it with $agd merge $path or $agd reset $path"
+      elif [ "$kit" != "$sha" ]; then
+        problem error lock "$lock_file:$n" "the lock has another version of $path than $name $(label "$v"), as after an update that left your deleted file alone: settle it with $agd reset $path, or list it in $ignore_file"
       fi
       if [ ! -e "$project/$path" ]; then
-        problem error deleted "$lock_file:$n" "$path is missing: $agd reset $path puts it back, or list it in $ignore_file"
+        if [ -n "$kit" ]; then
+          problem error deleted "$lock_file:$n" "$path is missing: $agd reset $path puts it back, or list it in $ignore_file"
+        else
+          problem error deleted "$lock_file:$n" "$path is missing, and $name $(label "$v") doesn't have it: list it in $ignore_file"
+        fi
         continue
       fi
       if [ -n "$kit" ]; then

@@ -29,7 +29,7 @@ Installs a source in the project, and writes `.agd.lock`.
 
 In a project that is already set up, `init <source>` adds another source. It stops when the new source ships a path another source installed; [choose one in `.agd-ignore`](../guides/combine-sources.md#when-two-sources-ship-the-same-path). Paths where the project already has its own file are skipped and listed as `taken`, and so is the rest of a skill folder with such a file.
 
-agd stops, and writes nothing, when the packs it would install have no files, for example because the repository doesn't use the [source layout](../sources.md#the-layout).
+agd stops, and writes nothing, when the packs it would install have no files, for example because the repository doesn't use the [source layout](../sources.md#the-layout), or when it can't write one of the files, for example because a file is where the source has a folder. Once it starts writing, Ctrl-C waits until the files and `.agd.lock` are done.
 
 ## adopt
 
@@ -55,6 +55,8 @@ agd update [--to [<source>@]<version>|<commit> | --latest [<source>]]
 
 Updates every source to its latest release, except a [pinned](#pin-unpin) source, and a source at a commit that the latest release doesn't have, keeping the project parts of each file and leaving edited files alone. `--to` moves to the given release, newer or older, or to a commit; it doesn't take branch names. `--latest` moves to the newest commit on the source's default branch. When the project has several sources, `--to` names the one to move, as `<source>@<version>` or `<source>@<commit>`, `--latest` names it as `--latest <source>`, and the others stay as they are. In your home folder, it [leaves out](../guides/home.md#whats-different-in-your-home-folder) a file outside `.claude/`, or a `.claude/settings*` file, that a release adds, with a `skipped` line.
 
+It checks every source before it changes a file. When it can't fetch one, or can't write one of the files, it stops and leaves the project as it was. Once it starts writing, Ctrl-C waits until the files and `.agd.lock` are done.
+
 If an installed release's tag has moved to another commit since it was installed, `update` stops and shows the change, as do `status`, `add`, `remove`, `diff`, `merge` and `reset`. `--to <version>`, or `--to <source>@<version>` with several sources, accepts the release as it is now. See [When a release changes after you installed it](../guides/updates.md#when-a-release-changes-after-you-installed-it).
 
 ## pin, unpin
@@ -72,7 +74,7 @@ agd unpin [<source>]
 agd add [<source>:]<pack>
 ```
 
-Installs a pack, and the packs it requires, from the installed release. Name the source when two sources have a pack of that name.
+Installs a pack, and the packs it requires, from the installed release. Name the source when two sources have a pack of that name. Like `init`, it stops and writes nothing when it can't write one of the files, and Ctrl-C waits until the files and `.agd.lock` are done.
 
 ## remove
 
@@ -137,7 +139,7 @@ Checks a source before you release it: its `packs.txt`, the paths in each pack, 
 agd verify [--base <commit>] [--strict]
 ```
 
-Reports changes to the files agd manages that no agd command made, for a pull request check: kit text edited outside the project's parts, a lock that lists a file version the source doesn't have, a deleted file. With `--base`, it also warns when a `## This project` section, `.agd-ignore` or a source changed since that commit; `--strict` makes those errors and works only with `--base`, and an empty `--base` is an error. Files in `.agd-ignore` aren't checked. It prints one line per problem, `<error|warning> <kind> <path>[:<line>] <message>`, and exits with 1 when there is an error. It writes nothing, and fetches the sources as `status` does. See [Check pull requests](../guides/verify.md).
+Reports changes to the files agd manages that no agd command made, for a pull request check: kit text edited outside the project's parts, a lock that lists another file version than the installed release's, a deleted file. With `--base`, it also warns when a `## This project` section, `.agd-ignore` or a source changed since that commit; `--strict` makes those errors and works only with `--base`, and an empty `--base` is an error. Files in `.agd-ignore` aren't checked. It prints one line per problem, `<error|warning> <kind> <path>[:<line>] <message>`, and exits with 1 when there is an error. It writes nothing, and fetches the sources as `status` does. See [Check pull requests](../guides/verify.md).
 
 ## feedback
 

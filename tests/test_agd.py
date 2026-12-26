@@ -616,6 +616,64 @@ class AgdInitTest(AgdCase):
         self.assertIn("https://zejnilovic.github.io/agd/install/", result.stderr)
         self.assertEqual(list(self.project.iterdir()), [])
 
+    def assert_init_changes_nothing(self, rel, *args):
+        before = sorted(self.project.rglob("*"))
+        lock = self.project / ".agd.lock"
+        was = lock.read_text() if lock.exists() else None
+        result = self.agd("init", *args)
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn(rel, result.stderr)
+        self.assertIn("nothing was installed", result.stderr)
+        self.assertEqual(sorted(self.project.rglob("*")), before)
+        self.assertEqual(lock.read_text() if lock.exists() else None, was)
+
+    def assert_init_installs_everything(self, *args):
+        result = self.agd("init", *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("taken", result.stdout)
+        verify = self.agd("verify")
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+    def test_init_changes_nothing_when_a_file_is_where_the_kit_has_a_folder(self):
+        self.release("1.0.0")
+        write(self.project, ".claude/skills", "notes\n")
+        self.assert_init_changes_nothing(".claude/skills")
+        (self.project / ".claude/skills").unlink()
+        self.assert_init_installs_everything()
+        self.assertEqual(len(self.lock_lines("file")), len(self.KIT))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    def test_init_changes_nothing_when_it_cant_write_a_folder_or_the_lock(self):
+        self.release("1.0.0")
+        skills = self.project / ".claude/skills"
+        skills.mkdir(parents=True)
+        skills.chmod(0o555)
+        self.assert_init_changes_nothing(".claude/skills")
+        skills.chmod(0o755)
+        self.assert_init_installs_everything()
+
+        # A second source needs to write the lock that is there.
+        other = pathlib.Path(self._tmp.name) / "other"
+        write(other, "kit/.claude/agents/other.md", "Other.\n")
+        write(other, "packs.txt", "pack core\n  .claude/\n")
+        for args in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"], ["git", "commit", "-qm", "1"], ["git", "tag", "v1.0.0"]):
+            run(args, other)
+        lock = self.project / ".agd.lock"
+        lock.chmod(0o444)
+        self.assert_init_changes_nothing(".agd.lock", str(other))
+        lock.chmod(0o644)
+        self.assert_init_installs_everything(str(other))
+
+    def test_a_stop_signal_while_init_writes_waits_until_it_is_done(self):
+        self.release("1.0.0")
+        # agd makes a folder in the project for each file, with the lock still to write.
+        tools = pathlib.Path(self._tmp.name) / "tools"
+        write(tools, "mkdir", f'#!/bin/sh\ncase "$*" in *"{self.project}"*) kill -TERM "$PPID" ;; esac\n'
+                              f'exec {shutil.which("mkdir")} "$@"\n')
+        (tools / "mkdir").chmod(0o755)
+        self.env["PATH"] = f"{tools}:{self.env['PATH']}"
+        self.assert_init_installs_everything()
+
     def test_init_refuses_a_project_that_is_set_up(self):
         self.release("1.0.0")
         self.assertEqual(self.agd("init").returncode, 0)
@@ -966,6 +1024,111 @@ class AgdSourceTest(AgdCase):
         self.assertEqual(self.lock_lines("source"), [f"source agentic-defaults {self.source} 1.0.0",
                                                      f"source team {team} 1.1.0"])
 
+    GONE = ".claude/skills/react/SKILL.md"
+    ADDED = ".claude/skills/implementation/more.md"
+
+    def update_due(self):
+        """Both sources installed, and a release of the first that updates, adds and removes a file. Returns the team source."""
+        self.init()
+        team = self.team()
+        self.init(str(team))
+        self.release("1.1.0", {self.DEV: self.KIT[self.DEV].replace("Developer rules.", "New rules."),
+                               self.ADDED: "More.\n", self.GONE: None})
+        return team
+
+    def files(self):
+        return {str(path.relative_to(self.project)): path.read_text()
+                for path in self.project.rglob("*") if path.is_file()}
+
+    def assert_update_changes_nothing_then_works(self, message, repair):
+        before = self.files()
+        result = self.agd("update")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(self.files(), before)
+        repair()
+        self.assert_updated(self.agd("update"))
+
+    def assert_updated(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("New rules.", self.read(self.DEV))
+        self.assertTrue((self.project / self.ADDED).exists())
+        self.assertFalse((self.project / self.GONE).exists())
+        verify = self.agd("verify")
+        self.assertEqual(verify.returncode, 0, verify.stdout)
+        self.assertIn("Nothing to do", self.agd("status").stdout)
+
+    def test_update_changes_nothing_when_a_later_source_cant_be_fetched(self):
+        team = self.update_due()
+        away = team.with_name("away")
+        team.rename(away)
+        self.assert_update_changes_nothing_then_works("can't fetch", lambda: away.rename(team))
+
+    def test_update_changes_nothing_when_a_later_source_moved_its_tag(self):
+        team = self.update_due()
+        installed = run(["git", "rev-parse", "v1.0.0"], team).stdout.strip()
+        self.team({self.TEAM_REVIEWER: "Approve.\n"}, version="1.0.1")
+        run(["git", "tag", "-f", "v1.0.0"], team)
+        run(["git", "tag", "-d", "v1.0.1"], team)
+        self.assert_update_changes_nothing_then_works(
+            "moved tag", lambda: run(["git", "tag", "-f", "v1.0.0", installed], team))
+
+    def test_update_changes_nothing_when_a_later_source_needs_a_newer_agd(self):
+        team = self.update_due()
+        packs = (team / "packs.txt").read_text()
+        self.team(packs="min-agd 99.0.0\n" + packs, version="1.1.0")
+        self.assert_update_changes_nothing_then_works("needs agd 99.0.0", lambda: self.team(packs=packs, version="1.2.0"))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    def test_update_changes_nothing_when_it_cant_write_a_file(self):
+        self.update_due()
+        for rel, mode in ((".claude/skills/implementation", 0o555), (".claude/skills/react", 0o555),
+                          (self.DEV, 0o444), (".agd.lock", 0o444)):
+            with self.subTest(rel):
+                path = self.project / rel
+                usual = path.stat().st_mode
+                path.chmod(mode)
+                self.addCleanup(lambda path=path, usual=usual: path.exists() and path.chmod(usual))
+                before = self.files()
+                result = self.agd("update")
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("can't", result.stderr)
+                self.assertIn(rel, result.stderr)
+                self.assertEqual(self.files(), before)
+                path.chmod(usual)
+        self.assert_updated(self.agd("update"))
+
+    def test_a_stop_signal_while_update_writes_waits_until_it_is_done(self):
+        self.update_due()
+        # The first folder agd makes is for the added file, with the lock still to write.
+        tools = pathlib.Path(self._tmp.name) / "tools"
+        write(tools, "mkdir", f'#!/bin/sh\nkill -TERM "$PPID"\nexec {shutil.which("mkdir")} "$@"\n')
+        (tools / "mkdir").chmod(0o755)
+        self.env["PATH"] = f"{tools}:{self.env['PATH']}"
+        self.assert_updated(self.agd("update"))
+
+    def test_a_path_two_sources_add_goes_to_the_first(self):
+        team = self.update_due()
+        self.team({self.ADDED: "Theirs.\n"}, version="1.1.0",
+                  packs=f"root .\n\npack review\n  {self.TEAM_REVIEWER}\n  {self.ADDED}\n")
+        self.assertRegex(self.agd("status").stdout, rf"taken\s+{re.escape(self.ADDED)}")
+        result = self.agd("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.read(self.ADDED), "More.\n")
+        self.assertRegex(result.stdout, rf"taken\s+{re.escape(self.ADDED)}")
+        self.assertEqual([line.split()[1] for line in self.lock_lines("file") if f" {self.ADDED} " in line],
+                         ["agentic-defaults"])
+        self.assertEqual(self.lock_lines("source")[1], f"source team {team} 1.1.0")
+
+    def test_a_path_that_moves_to_a_later_source_is_installed_from_it(self):
+        self.update_due()
+        self.team({self.GONE: "Theirs.\n"}, version="1.1.0",
+                  packs=f"root .\n\npack review\n  {self.TEAM_REVIEWER}\n  {self.GONE}\n")
+        result = self.agd("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.read(self.GONE), "Theirs.\n")
+        self.assertEqual([line.split()[1] for line in self.lock_lines("file") if f" {self.GONE} " in line], ["team"])
+
     def test_source_list_and_source_remove(self):
         self.init()
         team = self.team()
@@ -1188,6 +1351,79 @@ class AgdPacksTest(AgdCase):
 
     def locked(self, rel):
         return any(line.split()[2] == rel for line in self.lock_lines("file"))
+
+    def only_core(self):
+        self.init("--with", "core")
+
+    def assert_add_installs_flask(self):
+        result = self.agd("add", "flask")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("taken", result.stdout)
+        self.assertEqual(len([line for line in self.lock_lines("file") if "flask" in line]), 2)
+        verify = self.agd("verify")
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+    def assert_add_changes_nothing(self, rel):
+        before, lock = sorted(self.project.rglob("*")), (self.project / ".agd.lock").read_text()
+        result = self.agd("add", "flask")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn(rel, result.stderr)
+        self.assertIn("nothing was added", result.stderr)
+        self.assertEqual(sorted(self.project.rglob("*")), before)
+        self.assertEqual((self.project / ".agd.lock").read_text(), lock)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    def test_a_command_that_cant_save_the_lock_fails_and_works_once_it_can(self):
+        dev = ".claude/agents/developer.md"
+        self.init()
+        text = (self.project / dev).read_text()
+        self.release("1.1.0", {dev: self.KIT[dev].replace("Builds things.", "Builds.")}, packs=self.API_PACKS)
+        write(self.project, dev, text.replace("Developer rules.", "Our rules."))
+        lock = self.project / ".agd.lock"
+        for args in (["pin"], ["unpin"], ["merge", dev], ["reset", dev, "--yes"], ["remove", "api"]):
+            with self.subTest(args[0]):
+                before = lock.read_text()
+                lock.chmod(0o444)
+                result = self.agd(*args)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("can't write .agd.lock", result.stderr)
+                self.assertEqual(lock.read_text(), before)
+            lock.chmod(0o644)
+            result = self.agd(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with self.subTest("adopt"):
+            lock.unlink()
+            self.project.chmod(0o555)
+            result = self.agd("adopt", "@1.0.0")
+            self.project.chmod(0o755)
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertIn("can't write .agd.lock", result.stderr)
+
+    def test_add_changes_nothing_when_a_file_is_where_the_kit_has_a_folder(self):
+        self.only_core()
+        write(self.project, ".claude/skills/flask", "notes\n")
+        self.assert_add_changes_nothing(".claude/skills/flask")
+        (self.project / ".claude/skills/flask").unlink()
+        self.assert_add_installs_flask()
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    def test_add_changes_nothing_when_it_cant_write_the_lock(self):
+        self.only_core()
+        lock = self.project / ".agd.lock"
+        lock.chmod(0o444)
+        self.assert_add_changes_nothing(".agd.lock")
+        lock.chmod(0o644)
+        self.assert_add_installs_flask()
+
+    def test_a_stop_signal_while_add_writes_waits_until_it_is_done(self):
+        self.only_core()
+        # agd makes a folder in the project for each file, with the lock still to write.
+        tools = pathlib.Path(self._tmp.name) / "tools"
+        write(tools, "mkdir", f'#!/bin/sh\ncase "$*" in *"{self.project}"*) kill -TERM "$PPID" ;; esac\n'
+                              f'exec {shutil.which("mkdir")} "$@"\n')
+        (tools / "mkdir").chmod(0o755)
+        self.env["PATH"] = f"{tools}:{self.env['PATH']}"
+        self.assert_add_installs_flask()
 
     def test_add_installs_the_pack_and_the_packs_it_requires(self):
         self.init("--with", "react")
@@ -2215,6 +2451,50 @@ class AgdVerifyTest(AgdCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(self.problems(result), [["error", "lock", f".agd.lock:{self.lock_line('file agentic-defaults ' + self.DEV)}"],
                                                  ["error", "kit", f"{self.DEV}:9"]])
+        self.assertIn("the lock was edited by hand", result.stdout)
+
+    def test_a_file_an_update_left_at_its_older_version_doesnt_blame_the_lock(self):
+        flask, react = ".claude/agents/flask-developer.md", ".claude/agents/react-developer.md"
+        self.edit(self.DEV, "Developer rules.", "Our rules.")
+        (self.project / flask).unlink()
+        (self.project / react).unlink()
+        self.release("1.1.0", {self.DEV: self.KIT[self.DEV].replace("Builds things.", "Builds."), flask: self.KIT[flask] + "\nMore.\n",
+                               react: None})
+        self.assertEqual(self.agd("update").returncode, 0)
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        lines = {rel: f".agd.lock:{self.lock_line('file agentic-defaults ' + rel)}" for rel in (self.DEV, flask, react)}
+        self.assertEqual(self.problems(result), [
+            ["error", "lock", lines[self.DEV]], ["error", "kit", f"{self.DEV}:3"],
+            ["error", "lock", lines[flask]], ["error", "deleted", lines[flask]],
+            ["error", "lock", lines[react]], ["error", "deleted", lines[react]]])
+        self.assertNotIn("edited by hand", result.stdout)
+        self.assertIn(f"agd merge {self.DEV}", result.stdout)
+        self.assertIn(f"agd reset {flask}", result.stdout)
+        # The release dropped it, so a reset can't bring it back.
+        self.assertNotIn(f"agd reset {react}", result.stdout)
+
+        # Following the advice settles each one.
+        self.assertEqual(self.agd("merge", self.DEV).returncode, 0)
+        self.assertEqual(self.agd("reset", flask, "--yes").returncode, 0)
+        write(self.project, ".agd-ignore", react + "\n")
+        self.assertEqual(self.agd("update").returncode, 0)
+        self.assertEqual(self.problems(self.agd("verify")), [["error", "kit", f"{self.DEV}:9"]])
+        self.assertNotIn(react, (self.project / ".agd.lock").read_text())
+
+    def test_a_dropped_file_brought_back_is_settled_by_an_update(self):
+        react = ".claude/agents/react-developer.md"
+        text = (self.project / react).read_text()
+        (self.project / react).unlink()
+        self.release("1.1.0", {react: None})
+        self.assertEqual(self.agd("update").returncode, 0)
+        write(self.project, react, text)
+        result = self.agd("verify")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("edited by hand", result.stdout)
+        self.assertIn("agd update settles it", result.stdout)
+        self.assertEqual(self.agd("update").returncode, 0)
+        self.assertEqual(self.agd("verify").returncode, 0)
 
     def test_a_deleted_file_is_an_error(self):
         (self.project / self.DEV).unlink()

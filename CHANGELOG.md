@@ -6,6 +6,14 @@ Version numbers: **major** when the lock or `packs.txt` format changes and proje
 
 A bullet can end with the issues it touches: `(#12)` means this release fixes #12, `(ref #20)` means a related change that leaves #20 open, and they combine as `(ref #20, ref #11, #12)`. When the release is out, each issue gets a comment, and the fixed ones are closed.
 
+## 0.5.7 (unreleased)
+
+- `agd update` checks every source before it changes a file. When a later source couldn't be fetched, had moved its tag or needed a newer agd, the update used to stop with the earlier sources' files changed and `.agd.lock` not. The next update then took those files for your edits, and `agd verify` said the lock was edited by hand. Now the project stays as it was, also when agd can't write one of the files, and Ctrl-C while it writes takes effect only after the lock is saved.
+- `agd init` and `agd add` check that they can write every file before they write the first, and Ctrl-C while they write takes effect only after the lock is saved. They used to stop partway, for example when the project had a file named `.claude/skills`, and the next run then took the files already written for the project's own and left them out of the lock.
+- A command that can't write `.agd.lock` stops with exit code 2. `add`, `remove`, `source remove`, `adopt`, `pin`, `unpin`, `merge` and `reset` used to report success.
+- `agd status` shows a path that two sources would both add as `taken` for the second one, as `agd update` treats it, not as `new` for both.
+- `agd verify` no longer says "the lock was edited by hand" about a file you edited or deleted before an update that changed or dropped it. `agd update` keeps such a file's older version in the lock, so the message now says that, and which command settles it. It still blames a hand edit when the source never had the version in the lock. For a missing file that the release dropped, it no longer suggests `agd reset`, which can't bring it back. The checks and exit codes are the same.
+
 ## 0.5.6 (2026-12-08)
 
 - `agd verify` stops with exit code 2 on an empty `--base`, as an unset CI variable gives, and on `--strict` without `--base`, which only makes that comparison's warnings errors. Both used to pass without comparing anything. Leave both out on runs that have no base; agd-action does so from the release that runs this agd.

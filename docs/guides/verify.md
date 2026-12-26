@@ -13,7 +13,7 @@ It checks every file in `.agd.lock` against the source, except those [`.agd-igno
 | Kind | Level | Means |
 |---|---|---|
 | `kit` | error | The file's kit text differs from the source's. The project's parts don't count: an agent's `model:` and `tools:` lines, and a closing `## This project` section. Neither do line endings, spaces at line ends or trailing blank lines. |
-| `lock` | error | `.agd.lock` lists a file version that isn't the source's. Someone edited the lock, for example to make an edited file look installed. |
+| `lock` | error | `.agd.lock` lists a file version that isn't the installed release's. When the source never had that version, the message says the lock was edited by hand, for example to make an edited file look installed. Otherwise an update probably left a file you edited or deleted at its older version, and the message says how to settle it. |
 | `deleted` | error | A file agd manages is missing. |
 
 With `--base`, it also compares with that commit, for example a pull request's base:
