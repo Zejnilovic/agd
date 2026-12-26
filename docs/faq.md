@@ -67,7 +67,7 @@ So with agd:
 
 - **You can change what you install and still get updates.** `agd status` lists your edits, `agd diff` shows your change and the source's, and `agd merge` combines them. Your own files are never touched, even when a release ships a file at the same path.
 - **Reviews see everything.** Installed files are ordinary files in your repository, so a change to an agent's instructions shows up in `git diff` and in the pull request, like any other code.
-- **There's almost nothing to install.** agd is one bash script that needs only git, on Linux, macOS and Git Bash on Windows. It never runs code from a source.
+- **There's almost nothing to install.** agd is one bash script that needs only git, on Linux and macOS, and, as an [experiment](install.md#windows), in Git Bash on Windows. It never runs code from a source.
 - **Sources can build on each other.** A team's kit can sit on top of another source and [require its packs](guides/combine-sources.md), and agd stops when two sources ship the same path, until you choose one.
 
 "Not documented" means we didn't find it in that tool's docs, not that it can't be done. The other tools do things agd doesn't: APM, for example, manages MCP servers and reports moved tags with `apm outdated`.
@@ -116,7 +116,7 @@ Run `agd uninstall`. It deletes the installed files you haven't changed and `.ag
 
 ## Does agd work on Windows?
 
-Yes, in Git Bash or WSL. See [Install](install.md#windows). Line endings don't count as edits, so a checkout with CRLF line endings doesn't make every file look changed, and agd reads `.agd.lock` and `.agd-ignore` with them too.
+In WSL, yes: it is Linux. In Git Bash, support is experimental: agd's tests don't run on Windows, so commit your project before you run it. See [Install](install.md#windows). Line endings don't count as edits, so a checkout with CRLF line endings doesn't make every file look changed, and agd reads `.agd.lock` and `.agd-ignore` with them too.
 
 ## Can several projects share a cache, or work without a network?
 

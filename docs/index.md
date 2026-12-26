@@ -28,7 +28,7 @@ hide:
     chmod +x ~/.local/bin/agd
     ```
 
-agd needs bash 3.2 or newer and git, on macOS, Linux, or Windows with Git Bash. Then, in the root of your project:
+agd needs bash 3.2 or newer and git, on macOS, Linux, or Windows with Git Bash ([experimental](install.md#windows)). Then, in the root of your project:
 
 ```bash
 agd init

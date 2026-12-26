@@ -8,7 +8,7 @@ Not responsible for: the kit content itself (it lives in each source, for exampl
 
 ## Tech stack
 
-- Bash 3.2-compatible shell script (macOS `/bin/bash`, Linux bash, Git Bash on Windows), git and POSIX tools only.
+- Bash 3.2-compatible shell script (macOS `/bin/bash`, Linux bash, Git Bash on Windows), git and POSIX tools only. Windows is experimental, and the docs say so: `check.yml` runs the tests on Linux and macOS only, and `release.yml` checks on Windows only that a release installs and starts.
 - Python 3 `unittest` for the tests, no third-party packages.
 - MkDocs (`docs/requirements.txt`) for the documentation site.
 - GitHub Actions for CI, docs and releases; Homebrew tap `Zejnilovic/homebrew-tap`; GitHub Action `Zejnilovic/agd-action`, which pins an agd release.

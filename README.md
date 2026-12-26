@@ -65,7 +65,7 @@ Review the changes with git diff, and commit .agd.lock with them.
 brew install zejnilovic/tap/agd
 ```
 
-Without Homebrew, on macOS, Linux, WSL or Git Bash:
+Without Homebrew, on macOS, Linux, WSL or Git Bash (Windows support is [experimental](https://zejnilovic.github.io/agd/install/#windows)):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zejnilovic/agd/main/install.sh | bash
