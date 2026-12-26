@@ -17,6 +17,10 @@ Paths can't contain spaces or quotes, and can't have a `.`, `..` or `.git` folde
 
 ```text
 # Lines starting with # are comments.
+description Reviews and releases of our APIs.
+homepage https://github.com/your-org/your-setup
+keywords api review release
+
 min-agd 0.1.0
 root .
 
@@ -33,6 +37,7 @@ pack release requires review
 - **`requires`** names packs this one needs. A plain name is a pack of this source, installed along with it. `<source>:<pack>` is another source's pack: agd refuses this pack until that one is installed, and refuses to remove that source while this pack needs it.
 - **`min-agd <version>`** is the oldest agd that can install this release. agd stops with an upgrade hint when it is older.
 - **`root <folder>`** is where the files are. The default is `kit/`.
+- **`description <text>`**, **`homepage <url>`** and **`keywords <word>...`** say what the kit is, on one line each, at the top. [`agd show`](reference/commands.md#show) prints them. All are optional, and agd before 0.6.0 ignores them, so they need no `min-agd`.
 
 Without `packs.txt`, every file under `kit/` is one pack, `core`. When the packs a project would install have no files, `agd init` stops and writes nothing.
 

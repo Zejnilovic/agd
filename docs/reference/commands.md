@@ -12,6 +12,32 @@ agd [-C <dir> | --home] [--offline] <command> [<arguments>]
 | `--version` | Prints agd's version. |
 | `--help` | Lists the commands. |
 
+## show
+
+```text
+agd show [<source>][@<version>|@<commit>] [--latest]
+```
+
+Shows what a kit offers before you install it: its description, homepage and keywords, its releases, the agd it needs, and its packs with their agents and skills. It names a source as [`init`](#init) does, and shows agentic-defaults without one.
+
+```console
+$ agd show your-org/team-kit
+team-kit 0.1.0
+Reviews of API changes, as our team does them.
+
+source   https://github.com/your-org/team-kit.git
+homepage https://github.com/your-org/team-kit
+keywords api review
+releases 0.1.0
+
+Packs:
+  review (2 files): api-reviewer agent, api-review skill
+
+Install it with agd init your-org/team-kit
+```
+
+It shows the latest release, the release or commit after `@`, or with `--latest` the newest commit on the default branch, as it also does for a source without releases. It fetches the source into [the cache](files.md#the-cache), and writes nothing in the project. The description, homepage and keywords are the kit's own words, from [its `packs.txt`](../sources.md#packstxt).
+
 ## init
 
 ```text

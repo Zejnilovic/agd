@@ -3,6 +3,9 @@
 # Works with bash 3.2 (macOS) and Git Bash (Windows), and needs only git and POSIX tools.
 #
 # Usage: agd [-C <dir> | --home] [--offline] <command>
+#   show [<source>][@<version>|@<commit>] [--latest]
+#                             show what a kit offers before you install it: its description, releases and
+#                             packs. Takes a source as init does, and writes nothing in the project
 #   init [<source>][@<version>|@<commit>] [--latest] [--with <pack>,...] [--yes]
 #                             install the latest release of agentic-defaults, or of <source>: a
 #                             GitHub owner/repo, host/owner/repo elsewhere, a git URL or a local folder.
@@ -109,7 +112,7 @@ done
 case "$command" in
   diff|merge) [ -n "$arg" ] || die "agd $command needs a path, for example agd $command .claude/agents/reviewer.md" ;;
   add|remove) [ -n "$arg" ] || die "agd $command needs a pack, for example agd $command flask" ;;
-  init|reset|adopt|feedback|completion|check|pin|unpin|__complete) ;;
+  init|reset|adopt|feedback|completion|check|show|pin|unpin|__complete) ;;
   update) [ -z "$arg" ] || [ "$to_latest" = 1 ] || die "unexpected argument $arg (see agd --help)" ;;
   source)
     case "$arg" in
@@ -137,7 +140,7 @@ cache_root=${AGD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/agd}
 [ -z "$with" ] || [ "$command" = init ] || die "--with works only with init"
 [ -z "$to" ] || [ "$command" = update ] || die "--to works only with update"
 [ "$to_latest" = 0 ] || [ "$command" = init ] || [ "$command" = adopt ] || [ "$command" = update ] || [ "$command" = check ] \
-  || die "--latest works only with init, adopt, update and check"
+  || [ "$command" = show ] || die "--latest works only with init, adopt, update, show and check"
 [ -z "$to" ] || [ "$to_latest" = 0 ] || die "--to and --latest both name where to go: use one"
 [ "$check" = 0 ] || [ "$command" = status ] || die "--check works only with status"
 [ -z "$base" ] || [ "$command" = verify ] || die "--base works only with verify"
@@ -349,8 +352,17 @@ resolve_source() { # <source>
 
 # Reads release <version> of a source into $tmp/<name>.packs ("min <version>", "pack <name> <required>...",
 # "entry <pack> <path>") and $tmp/<name>.files ("<pack> <mode> <blob> <path>", paths relative to the root).
-load() { # <cache> <version> <name>
-  local cache=$1 v=$2 out=$tmp/$3 min root
+load() { # <cache> <version> <name>: stops when the release needs a newer agd
+  local min
+  read_release "$1" "$2" "$3"
+  min=$(needs_agd "$3")
+  if [ -n "$min" ] && newer "$min" "$version"; then
+    die "release $2 needs agd $min or newer, and this is agd $version: upgrade agd with brew upgrade agd, or as https://zejnilovic.github.io/agd/install/ says"
+  fi
+}
+needs_agd() { awk '$1 == "min" { print $2; exit }' "$tmp/$1.packs"; } # <name>: the oldest agd that can install the release read as <name>
+read_release() { # <cache> <version> <name>
+  local cache=$1 v=$2 out=$tmp/$3 root
   root=$(root_of "$cache" "$v")
   if ! git -C "$cache" -c core.quotePath=false ls-tree -r "$(treeish "$v")" ${root:+-- "$root"} >"$out.tree" 2>"$tmp/git.err"; then
     cat "$tmp/git.err" >&2; die "can't read release $v"
@@ -363,13 +375,9 @@ load() { # <cache> <version> <name>
     printf 'pack core\nentry core\n' >"$out.packs"
   fi
   assign_files "$out.packs" "$out.blobs" >"$out.files"
-  min=$(awk '$1 == "min" { print $2 }' "$out.packs")
-  if [ -n "$min" ] && newer "$min" "$version"; then
-    die "release $v needs agd $min or newer, and this is agd $version: upgrade agd with brew upgrade agd, or as https://zejnilovic.github.io/agd/install/ says"
-  fi
 }
 
-# load() and agd check read a source with these, so what check accepts is what agd installs.
+# read_release() and agd check read a source with these, so what check accepts is what agd installs.
 kit_blobs() { # <root> <ls-tree -r output>: prints "<mode> <blob> <path>", the path relative to the root; fails, naming
   # each path agd refuses on stderr, when one has spaces, quotes or backslashes
   awk -F '\t' -v root="$1" '{ split($1, m, " "); path = substr($2, length(root) + 1)
@@ -383,7 +391,7 @@ kit_blobs() { # <root> <ls-tree -r output>: prints "<mode> <blob> <path>", the p
 }
 
 parse_packs() { # <packs.txt>: prints "min <version> <line>", "pack <name> <required>...", "at <line> <pack>" and
-  # "entry <pack> <path> <line>", plus "problem <line> error|warning <text>" for what installs ignore, for agd check
+  # "entry <pack> <path> <line>", "description|homepage|keywords <text>", plus "problem <line> error|warning <text>" for what installs ignore, for agd check
   awk '/^[ \t]*(#|$)/ { next }
     /^[ \t]/ {
       if (pack == "") { print "problem", NR, "error", "the path " $1 " comes before any pack line"; next }
@@ -393,6 +401,14 @@ parse_packs() { # <packs.txt>: prints "min <version> <line>", "pack <name> <requ
     $1 == "min-agd" {
       print "min", $2, NR
       if ($2 !~ /^[0-9]+\.[0-9]+\.[0-9]+$/ || NF > 2) print "problem", NR, "error", "min-agd needs a version such as 0.4.0"
+      next }
+    # What the kit says about itself, for agd show: the first line of each counts.
+    $1 == "description" || $1 == "homepage" || $1 == "keywords" {
+      key = $1; sub(/^[^ \t]+[ \t]*/, ""); sub(/[ \t\r]+$/, "")
+      if (told[key]++) { print "problem", NR, "warning", "a second " key " line, so agd show ignores it"; next }
+      if (key == "homepage" && $0 !~ /^https?:\/\/[^ \t]+$/) print "problem", NR, "warning", "homepage needs one http or https URL"
+      else if ($0 == "") print "problem", NR, "warning", key (key == "keywords" ? " needs at least one word" : " needs a text")
+      else print key, $0
       next }
     $1 == "root" { if (NF != 2) print "problem", NR, "error", "root needs one folder, such as kit/ or ."; next }
     $1 == "pack" {
@@ -1122,6 +1138,47 @@ cmd_init() {
   [ "$ignored" = 0 ] || echo "$ignored ignored, as $ignore_file asks."
   case "$url" in /*) echo "The source is a local path, so $lock_file works only on this machine." ;; esac
   advise "Commit $lock_file along with the new files."
+}
+
+cmd_show() {
+  local name url cache v how=$arg min
+  parse_spec "$arg"
+  name=$spec_name url=$spec_url
+  cache=$(cache_of "$url")
+  refresh "$url" "$cache"
+  releases "$cache" >"$tmp/show.releases"
+  if [ -n "$spec_ref" ]; then
+    v=$(resolve_ref "$url" "$cache" "$spec_ref") || exit 2
+  elif [ "$to_latest" = 0 ] && [ -s "$tmp/show.releases" ]; then
+    v=$(tail -1 "$tmp/show.releases")
+  else
+    v=$(tip_commit "$url" "$cache") || die "$url has no commits on its default branch"
+    how="${how:+$how }--latest"
+  fi
+  read_release "$cache" "$v" new
+  min=$(needs_agd new)
+  about() { awk -v k="$1" '$1 == k { sub(/^[^ ]+ /, ""); print; exit }' "$tmp/new.packs"; }
+  {
+    echo "$name $(label "$v")"
+    about description | grep . || echo "No description: its packs.txt has no description line."
+    echo
+    echo "source   $url"
+    about homepage | sed 's/^/homepage /'
+    about keywords | sed 's/^/keywords /'
+    awk '{ v[NR] = $0 } END { if (NR == 0) line = "none"
+      for (i = NR; i > 0 && i > NR - 10; i--) line = line (line == "" ? "" : ", ") v[i]
+      print "releases " line (NR > 10 ? " and " NR - 10 " older" : "") }' "$tmp/show.releases"
+    if [ -n "$min" ] && newer "$min" "$version"; then
+      echo "needs    agd $min or newer, and this is agd $version: upgrade agd first"
+    elif [ -n "$min" ]; then
+      echo "needs    agd $min or newer"
+    fi
+    echo
+    echo "Packs:"
+    pack_menu | sed 's/^/  /'
+    echo
+    echo "Install it with $agd init${how:+ $how}"
+  } | LC_ALL=C tr -d '\000-\010\013-\037\177' # a kit's text can't send the terminal commands
 }
 
 cmd_source() {
@@ -2341,7 +2398,7 @@ cmd_complete() { # <word>... <word at the cursor>
         "") echo -C --home --offline --version --help ;;
         init) echo -C --home --offline --latest --with --yes ;;
         adopt) echo -C --offline --latest ;;
-        check) echo -C --home --offline --latest ;;
+        check|show) echo -C --home --offline --latest ;;
         status) echo --home --offline --check ;;
         verify) echo -C --home --offline --base --strict ;;
         update) echo -C --home --offline --to --latest ;;
@@ -2351,8 +2408,8 @@ cmd_complete() { # <word>... <word at the cursor>
       return ;;
   esac
   case "$cmd:$n" in
-    :0) printf '%s\n' init adopt status update pin unpin add remove diff merge reset source uninstall check verify feedback completion ;;
-    init:0|adopt:0)
+    :0) printf '%s\n' show init adopt status update pin unpin add remove diff merge reset source uninstall check verify feedback completion ;;
+    init:0|adopt:0|show:0)
       case "$cur" in
         *@*)
           url=$(resolve_source "${cur%%@*}" | cut -d' ' -f2-) || return 0
@@ -2375,6 +2432,7 @@ cmd_complete() { # <word>... <word at the cursor>
 case "$command" in
   init) cmd_init ;;
   feedback) cmd_feedback ;;
+  show) cmd_show ;;
   adopt) cmd_adopt ;;
   status) cmd_status ;;
   update) cmd_update ;;

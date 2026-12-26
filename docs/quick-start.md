@@ -32,7 +32,7 @@ agd init @0.5.1                 # a given release
 agd init your-org/your-setup    # another source
 ```
 
-A source can be a GitHub `owner/repo`, a `host/owner/repo` on another git host, any git URL, or a local folder.
+A source can be a GitHub `owner/repo`, a `host/owner/repo` on another git host, any git URL, or a local folder. [`agd show your-org/your-setup`](reference/commands.md#show) shows what it offers first.
 
 ## 2. Commit it
 

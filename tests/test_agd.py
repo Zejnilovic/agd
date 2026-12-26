@@ -2343,6 +2343,98 @@ class AgdSkillFolderTest(AgdCase):
         self.assertTrue((self.project / ".claude/agents/flask-developer.md").is_file())
 
 
+class AgdShowTest(AgdCase):
+    """agd show: what a kit offers, before agd init."""
+
+    ABOUT = "description  Agents and skills for the  team's APIs. \nhomepage https://example.com/kit\nkeywords api python flask\n\n"
+
+    def show(self, *args):
+        before = sorted(self.project.rglob("*"))
+        result = self.agd("show", *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(self.project.rglob("*")), before)
+        return result.stdout
+
+    def test_shows_what_the_latest_release_offers_and_writes_nothing(self):
+        self.release("1.0.0")
+        self.release("1.10.0", packs=self.ABOUT + self.PACKS)
+        self.assertEqual(self.show(str(self.source)), f"""source 1.10.0
+Agents and skills for the  team's APIs.
+
+source   {self.source}
+homepage https://example.com/kit
+keywords api python flask
+releases 1.10.0, 1.0.0
+needs    agd 0.1.0 or newer
+
+Packs:
+  core (5 files): developer agent, implementation skill
+  flask (2 files, needs core): flask-developer agent, flask skill
+  react (2 files, needs core): react-developer agent, react skill
+
+Install it with agd init {self.source}
+""")
+
+    def test_a_kit_without_metadata_says_so(self):
+        self.release("1.0.0", packs=self.PACKS.replace("min-agd 0.1.0\n", ""))
+        shown = self.show()
+        self.assertIn("No description: its packs.txt has no description line.", shown)
+        self.assertNotIn("homepage", shown)
+        self.assertNotIn("keywords", shown)
+        self.assertNotIn("needs    ", shown)
+        self.assertTrue(shown.endswith("Install it with agd init\n"), shown)
+
+    def test_shows_a_given_release_or_commit(self):
+        self.release("1.0.0", packs="description The first.\n" + self.PACKS)
+        self.release("2.0.0", packs="description The second.\n" + self.PACKS)
+        shown = self.show("@1.0.0")
+        self.assertTrue(shown.startswith("agentic-defaults 1.0.0\nThe first.\n"), shown)
+        self.assertIn("releases 2.0.0, 1.0.0", shown)
+        self.assertTrue(shown.endswith("Install it with agd init @1.0.0\n"), shown)
+        write(self.source, "packs.txt", "description Not released.\n" + self.PACKS)
+        run(["git", "commit", "-qam", "next"], self.source)
+        self.assertIn("Not released.", self.show("--latest"))
+        self.assertTrue(self.show("--latest").endswith("Install it with agd init --latest\n"))
+
+    def test_a_kit_without_releases_shows_its_newest_commit(self):
+        self.release("1.0.0", packs=self.ABOUT + self.PACKS)
+        run(["git", "tag", "-d", "v1.0.0"], self.source)
+        shown = self.show(str(self.source))
+        self.assertRegex(shown, r"^source commit [0-9a-f]{7}\n")
+        self.assertIn("releases none", shown)
+        self.assertTrue(shown.endswith(f"Install it with agd init {self.source} --latest\n"), shown)
+
+    def test_a_kit_that_needs_a_newer_agd_is_shown_with_a_note(self):
+        self.release("1.0.0", packs=self.ABOUT + self.PACKS.replace("min-agd 0.1.0", "min-agd 99.0.0"))
+        shown = self.show(str(self.source))
+        self.assertIn("Agents and skills", shown)
+        self.assertRegex(shown, r"needs    agd 99\.0\.0 or newer, and this is agd [0-9.]+: upgrade agd first")
+        self.assertIn("flask (2 files, needs core)", shown)
+
+    def test_control_characters_in_a_kits_text_dont_reach_the_terminal(self):
+        self.release("1.0.0", packs="description Nice\x1b[2J\x07 kit.\r\nkeywords a\x1b]0;x\r\n" + self.PACKS)
+        shown = self.show()
+        self.assertIn("Nice[2J kit.\n", shown)
+        self.assertNotRegex(shown, r"[\x00-\x08\x0b-\x1f\x7f]")
+
+    def test_shows_a_kit_in_a_project_that_has_another(self):
+        self.release("1.0.0", packs=self.ABOUT + self.PACKS)
+        self.assertEqual(self.agd("init").returncode, 0)
+        self.assertIn("Packs:", self.show(str(self.source)))
+
+    def test_wrong_use_and_an_unknown_kit_are_errors(self):
+        self.release("1.0.0")
+        for args in (["not a kit"], [str(self.source) + "@9.9.9"], ["@1.0.0", "--latest"], [str(self.source), "extra"]):
+            with self.subTest(args):
+                self.assertEqual(self.agd("show", *args).returncode, 2)
+
+    def test_the_new_lines_dont_change_what_installs(self):
+        self.release("1.0.0", packs=self.ABOUT + self.PACKS)
+        self.assertEqual(self.agd("init", "--with", "core").returncode, 0)
+        self.assertEqual(self.lock_lines("pack"), ["pack agentic-defaults core"])
+        self.assertEqual(len(self.lock_lines("file")), 5)
+
+
 class AgdCheckTest(AgdCase):
     """agd check: validates a source's working tree before a release."""
 
@@ -2366,6 +2458,17 @@ class AgdCheckTest(AgdCase):
         self.assertIn("No problems: 3 packs, 9 files", result.stdout)
         self.assertEqual(run(["git", "status", "--porcelain"], self.source).stdout, before)
         self.assertFalse(self.cache.exists())
+
+    def test_the_lines_that_describe_a_kit(self):
+        result = self.check(AgdShowTest.ABOUT + self.PACKS)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No problems", result.stdout)
+        result = self.check("description\nhomepage example.com/kit\nkeywords\ndescription Two.\ndescription Three.\n" + self.PACKS)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for line in ("packs.txt:1: description needs a text", "packs.txt:2: homepage needs one http or https URL",
+                     "packs.txt:3: keywords needs at least one word", "packs.txt:4: a second description line",
+                     "packs.txt:5: a second description line"):
+            self.assertIn(f"warning  {line}", result.stdout)
 
     def test_check_defaults_to_the_current_folder(self):
         result = subprocess.run([BASH, str(AGD), "check"], cwd=self.source, env=self.env,
@@ -3706,6 +3809,10 @@ class AgdCompletionTest(AgdCase):
         self.assertEqual(self.complete("uninstall", "-"), ["--home", "--offline", "--yes", "-C"])
         self.assertIn("check", commands)
         self.assertEqual(self.complete("check", ""), [":dirs"])
+        self.assertIn("show", commands)
+        self.assertEqual(self.complete("show", ""), [":dirs"])
+        self.assertEqual(self.complete("show", "-"), ["--home", "--latest", "--offline", "-C"])
+        self.assertEqual(self.complete("show", f"{self.source}@"), [f"{self.source}@1.0.0", f"{self.source}@1.1.0"])
 
     def test_verify_offers_its_options_and_the_projects_git_refs(self):
         self.assertIn("verify", self.complete(""))

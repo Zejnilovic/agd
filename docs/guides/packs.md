@@ -35,7 +35,7 @@ $ agd source list
 agentic-defaults 0.5.2 https://github.com/Zejnilovic/agentic-defaults.git (packs: core flask)
 ```
 
-To see every pack a source has, read its `packs.txt`, or its README.
+To see every pack a source has, installed or not, run `agd show` with the source, for example [`agd show your-org/team-kit`](../reference/commands.md#show).
 
 ## Add a pack
 

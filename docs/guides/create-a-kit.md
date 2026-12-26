@@ -65,9 +65,13 @@ description: What makes an API change breaking. Use when reviewing or changing a
 
 ### 2. List them in a pack
 
-`packs.txt`, at the repository's root:
+`packs.txt`, at the repository's root. The first three lines are optional: [`agd show`](../reference/commands.md#show) prints them to people who are choosing a kit.
 
 ```text
+description Reviews of API changes, as our team does them.
+homepage https://github.com/your-org/team-kit
+keywords api review
+
 pack review
   .claude/agents/api-reviewer.md
   .claude/skills/api-review/
