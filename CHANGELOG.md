@@ -6,7 +6,7 @@ Version numbers: **major** when the lock or `packs.txt` format changes and proje
 
 A bullet can end with the issues it touches: `(#12)` means this release fixes #12, `(ref #20)` means a related change that leaves #20 open, and they combine as `(ref #20, ref #11, #12)`. When the release is out, each issue gets a comment, and the fixed ones are closed.
 
-## 0.5.7 (unreleased)
+## 0.5.7 (2026-12-26)
 
 - `agd update` checks every source before it changes a file. When a later source couldn't be fetched, had moved its tag or needed a newer agd, the update used to stop with the earlier sources' files changed and `.agd.lock` not. The next update then took those files for your edits, and `agd verify` said the lock was edited by hand. Now the project stays as it was, also when agd can't write one of the files, and Ctrl-C while it writes takes effect only after the lock is saved.
 - `agd init` and `agd add` check that they can write every file before they write the first, and Ctrl-C while they write takes effect only after the lock is saved. They used to stop partway, for example when the project had a file named `.claude/skills`, and the next run then took the files already written for the project's own and left them out of the lock.
