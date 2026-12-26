@@ -6,6 +6,10 @@ Version numbers: **major** when the lock or `packs.txt` format changes and proje
 
 A bullet can end with the issues it touches: `(#12)` means this release fixes #12, `(ref #20)` means a related change that leaves #20 open, and they combine as `(ref #20, ref #11, #12)`. When the release is out, each issue gets a comment, and the fixed ones are closed.
 
+## 0.6.0 (unreleased)
+
+- `agd verify --base` warns when an agent's `tools:` line changed since that commit, and names the tools the agent gained and lost, so a pull request can't quietly let a reviewer run commands. A removed line warns too, since an agent without one may get every tool. `--strict` makes it an error, so a check that uses it can now fail on such a change. [Check pull requests](https://zejnilovic.github.io/agd/guides/verify/) (#21)
+
 ## 0.5.7 (2026-12-26)
 
 - `agd update` checks every source before it changes a file. When a later source couldn't be fetched, had moved its tag or needed a newer agd, the update used to stop with the earlier sources' files changed and `.agd.lock` not. The next update then took those files for your edits, and `agd verify` said the lock was edited by hand. Now the project stays as it was, also when agd can't write one of the files, and Ctrl-C while it writes takes effect only after the lock is saved.

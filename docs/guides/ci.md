@@ -30,7 +30,7 @@ One step installs the agd release that this version of the action pins, checks t
 | `branch` | `agd-update` | `pull-request`: the branch the update is committed to. Each run replaces it. |
 | `token` | `github.token` | `pull-request`: the token that commits and opens the pull request. A GitHub App's or a person's token makes your checks run on it. |
 | `base` | the pull request's base | `verify`: the commit to compare with. The action fetches it when the checkout doesn't have it. Empty checks only the files, as on a push. |
-| `strict` | `false` | `verify`: `true` makes a changed `## This project` section, `.agd-ignore` or source an error, not a warning. |
+| `strict` | `false` | `verify`: `true` makes a changed `## This project` section, `tools:` line (from agd 0.6.0), `.agd-ignore` or source an error, not a warning. |
 | `fail` | `true` | `verify`: `false` keeps the step green on an error, for a later step or job that uses `tampered`. |
 
 | Output | Value |

@@ -28,7 +28,7 @@ The `tools:` entry in an agent's frontmatter, on one line or as a list, limits w
 tools: Read, Grep, Glob
 ```
 
-Your entry always wins over the source's.
+Your entry always wins over the source's. On a pull request, [`agd verify --base`](verify.md) warns when it changes.
 
 ### A "This project" section
 

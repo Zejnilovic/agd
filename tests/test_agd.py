@@ -2607,6 +2607,66 @@ class AgdVerifyTest(AgdCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.problems(result), [["warning", "section", "AGENTS.md"]])
 
+    def tools(self, *lines, rel=None):
+        """Replaces an agent's tools: entry with the given lines, or removes it."""
+        path = self.project / (rel or self.DEV)
+        text = re.sub(r"(?m)^tools:.*\n([ \t].*\n|- .*\n)*", "", path.read_text())
+        path.write_text(text.replace("model: haiku\n", "model: haiku\n" + "".join(line + "\n" for line in lines), 1))
+
+    def assert_tools_warning(self, where, message):
+        result = self.agd("verify", "--base", "HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["warning", "tools", where]])
+        self.assertIn(message, result.stdout)
+
+    def test_changed_tools_are_a_warning_and_an_error_with_strict(self):
+        self.tools("tools: Read, Grep, Glob")
+        self.commit_project()
+        self.tools("tools: Read, Grep, Bash(git diff:*, git log:*), Write")
+        self.assertEqual(self.problems(self.agd("verify")), [])
+        self.assert_tools_warning(f"{self.DEV}:5", "the agent's tools changed since HEAD: it can now also use "
+                                                   "Bash(git diff:*, git log:*), Write, and no longer Glob")
+        self.tools("tools: Read, Grep, Glob, Write")
+        self.assert_tools_warning(f"{self.DEV}:5", "since HEAD: it can now also use Write\n")
+        self.tools("tools: Read")
+        self.assert_tools_warning(f"{self.DEV}:5", "since HEAD: it can no longer use Glob, Grep\n")
+        result = self.agd("verify", "--base", "HEAD", "--strict")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.problems(result), [["error", "tools", f"{self.DEV}:5"]])
+
+    def test_an_added_or_removed_tools_line_is_a_warning(self):
+        self.commit_project()
+        self.tools("tools: Read, Grep")
+        self.assert_tools_warning(f"{self.DEV}:5", "it had no tools: line, and now lists Grep, Read")
+        self.tools("tools: []")
+        self.assert_tools_warning(f"{self.DEV}:5", "it had no tools: line, and now lists none")
+        run(["git", "commit", "-qam", "tools"], self.project)
+        self.tools()
+        self.assert_tools_warning(self.DEV, "its tools: line is gone, and an agent without one may get every tool")
+
+    def test_the_same_tools_written_another_way_are_no_change(self):
+        self.tools("tools: Read, Grep, Bash(npm test:*)")
+        self.commit_project()
+        for lines in (["tools: Bash(npm test:*),Grep , Read"], ["tools:", "  - Read", "  - Grep  # search", "  - Bash(npm test:*)"],
+                      ["tools:", "- Grep", "- Read", "- \"Bash(npm test:*)\""], ["tools: ['Grep', \"Read\", Bash(npm test:*)]\r"]):
+            with self.subTest(lines):
+                self.tools(*lines)
+                result = self.agd("verify", "--base", "HEAD", "--strict")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.problems(result), [])
+        self.tools("tools:", "  - Read", "  - Grep", "  - Bash")
+        self.assert_tools_warning(f"{self.DEV}:5", "it can now also use Bash, and no longer Bash(npm test:*)")
+
+    def test_a_new_agents_tools_are_compared_with_the_sources(self):
+        self.commit_project()
+        new = ".claude/agents/auditor.md"
+        self.release("1.1.0", {new: "---\nname: auditor\nmodel: haiku\ntools: Read\n---\n\nAudit.\n"},
+                     packs=self.PACKS.replace("  CLAUDE.md\n", f"  CLAUDE.md\n  {new}\n"))
+        self.assertEqual(self.agd("update").returncode, 0)
+        self.assertEqual(self.problems(self.agd("verify", "--base", "HEAD")), [])
+        self.tools("tools: Read, Bash", rel=new)
+        self.assert_tools_warning(f"{new}:4", "it can now also use Bash")
+
     def test_a_lock_with_crlf_line_endings_passes(self):
         lock = self.project / ".agd.lock"
         lock.write_bytes(lock.read_bytes().replace(b"\n", b"\r\n"))

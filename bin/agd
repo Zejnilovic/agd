@@ -38,9 +38,9 @@
 #   verify [--base <commit>] [--strict]
 #                             report changes to kit files that no agd command made: kit text edited, the
 #                             lock edited, a file deleted; exits 1 on one. --base also warns about changes
-#                             since that commit to a "This project" section, the ignore file and the
-#                             sources; --strict, which needs --base, makes those warnings errors.
-#                             Writes nothing. For pull request checks
+#                             since that commit to a "This project" section, an agent's tools, the
+#                             ignore file and the sources; --strict, which needs --base, makes those
+#                             warnings errors. Writes nothing. For pull request checks
 #   uninstall [--yes]         remove every source, its unchanged files and .agd.lock; asks whether to
 #                             delete each file you changed. --yes keeps them, as yours
 #   feedback [<note>]         report a problem with kit files to the source that owns them: opens a
@@ -65,7 +65,7 @@
 # Docs: https://zejnilovic.github.io/agd
 
 set -u
-version=0.5.7
+version=0.6.0
 default_name=agentic-defaults
 default_url=${AGD_SOURCE:-https://github.com/Zejnilovic/agentic-defaults.git}
 lock_file=.agd.lock
@@ -484,6 +484,36 @@ part() { # <kit|body|model|tools|section|plain> <kit path> <file> [<model line>]
   case "$2" in *.md) md=1 ;; esac
   awk -v want="$1" -v md="$md" -v model="${4:-}" "$parts_awk" "$3"
 }
+
+tool_set() { # reads a tools: entry, on one line or as a list: prints each tool once, sorted, without quotes and comments.
+  # A comma inside parentheses belongs to the tool, as in Bash(git diff:*, git log:*).
+  awk 'function put(t) { gsub(/^[ \t"\047]+|[ \t"\047]+$/, "", t); if (t != "") print t }
+    { sub(/\r$/, ""); sub(/^tools:/, ""); sub(/^[ \t]*- /, ""); sub(/[ \t]#.*$/, ""); sub(/^[ \t]*\[/, ""); sub(/\][ \t]*$/, "")
+      depth = 0; tool = ""
+      for (i = 1; i <= length($0); i++) { c = substr($0, i, 1)
+        if (c == "(") depth++; else if (c == ")") depth--
+        if (c == "," && depth <= 0) { put(tool); tool = "" } else tool = tool c }
+      put(tool) }' | LC_ALL=C sort -u
+}
+
+tools_change() { # <kit path> <old file> <new file>: what changed in the tools an agent lists, or nothing
+  local old new more less
+  old=$(part tools "$1" "$2") new=$(part tools "$1" "$3")
+  printf '%s\n' "$old" | tool_set >"$tmp/tools.old"
+  printf '%s\n' "$new" | tool_set >"$tmp/tools.new"
+  if [ -z "$old" ] && [ -z "$new" ]; then return 0; fi
+  if [ -z "$new" ]; then echo "its tools: line is gone, and an agent without one may get every tool"; return 0; fi
+  if [ -z "$old" ]; then
+    new=$(joined <"$tmp/tools.new")
+    echo "it had no tools: line, and now lists ${new:-none}"
+    return 0
+  fi
+  more=$(LC_ALL=C comm -13 "$tmp/tools.old" "$tmp/tools.new" | joined)
+  less=$(LC_ALL=C comm -23 "$tmp/tools.old" "$tmp/tools.new" | joined)
+  if [ -n "$more" ]; then echo "it can now also use $more${less:+, and no longer $less}"
+  elif [ -n "$less" ]; then echo "it can no longer use $less"; fi
+}
+joined() { awk 'NR > 1 { printf ", " } { printf "%s", $0 }'; } # its lines, with commas between them
 
 compose() { # <kit path> <new kit file> <project file> <installed kit file>: the new file with the project's parts
   local md=0 keep=0
@@ -1763,7 +1793,7 @@ at_base() { # <path>: the file at --base, or fails when it has none
 
 cmd_verify() {
   need_lock
-  local name url v cache ref root n path sha kit known line heading was f since remote level=warning errors=0 warnings=0 files=0
+  local name url v cache ref root n path sha kit known change line heading was f since remote level=warning errors=0 warnings=0 files=0
   [ "$strict" = 0 ] || level=error
   since=$base
   ! is_commit "$base" || since=$(printf '%s' "$base" | cut -c1-7)
@@ -1866,8 +1896,13 @@ cmd_verify() {
       fi
       case "$path" in *.md) ;; *) continue ;; esac
       [ -n "$base" ] || continue
-      # A file new since the base had the kit's section, if any.
+      # A file new since the base had the kit's tools and section, if any.
       at_base "$path" >"$tmp/v.base" || cp "$tmp/v.kit" "$tmp/v.base"
+      change=$(tools_change "$path" "$tmp/v.base" "$project/$path")
+      if [ -n "$change" ]; then
+        line=$(awk '{ sub(/\r$/, "") } NR > 1 && $0 == "---" { exit } /^tools:/ { print NR; exit }' "$project/$path")
+        problem "$level" tools "$path${line:+:$line}" "the agent's tools changed since $since: $change"
+      fi
       part plain "$path" "$tmp/v.base" >"$tmp/v.base.section"
       part plain "$path" "$project/$path" >"$tmp/v.section"
       cmp -s "$tmp/v.base.section" "$tmp/v.section" && continue
