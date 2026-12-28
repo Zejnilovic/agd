@@ -1,0 +1,47 @@
+name: Try agd on Windows
+
+# Windows support is experimental: this runs agd's tests in Git Bash, by hand, to show what doesn't work there yet.
+# Once they pass, move windows-latest into check.yml and drop the "experimental" notes from the docs.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Versions
+        run: |
+          bash --version | head -1
+          git --version
+          python --version
+      - name: Syntax
+        run: for script in bin/agd install.sh scripts/*.sh; do bash -n "$script" || exit 1; done
+      - name: Tests
+        # The classes that test agd and install.sh, four at a time, since starting programs is slow on Windows. The others
+        # test the release scripts, which run only on Linux.
+        run: |
+          logs=$RUNNER_TEMP/logs
+          mkdir "$logs"
+          export logs
+          sed -n -E 's/^class (Agd[A-Za-z]*Test|InstallTest)\(.*/\1/p' tests/test_agd.py | tr -d '\r' >"$logs/classes"
+          xargs -P 4 -I{} sh -c 'python -m unittest -v tests.test_agd.{} >"$logs/{}.log" 2>&1; echo $? >"$logs/{}.code"' <"$logs/classes"
+          failed=0
+          echo "| Tests | Result |" >>"$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >>"$GITHUB_STEP_SUMMARY"
+          while read -r class; do
+            echo "::group::$class: $(tail -1 "$logs/$class.log")"
+            cat "$logs/$class.log"
+            echo "::endgroup::"
+            echo "| $class | $(grep '^Ran ' "$logs/$class.log"): $(tail -1 "$logs/$class.log") |" >>"$GITHUB_STEP_SUMMARY"
+            [ "$(cat "$logs/$class.code")" = 0 ] || failed=1
+          done <"$logs/classes"
+          exit $failed

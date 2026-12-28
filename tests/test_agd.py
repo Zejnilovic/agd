@@ -16,7 +16,30 @@ INSTALL = REPO / "install.sh"
 sys.path.insert(0, str(REPO / "scripts"))
 from close_issues import marker_problems  # noqa: E402
 # macOS ships bash 3.2 as /bin/bash; agd must keep working with it.
-BASH = "/bin/bash" if sys.platform == "darwin" else "bash"
+BASH = "/bin/bash" if sys.platform == "darwin" else shutil.which("bash") or "bash"
+WINDOWS = sys.platform == "win32"
+# Tests that take away write permission need a user and a system that respect it.
+CAN_DENY_WRITING = hasattr(os, "geteuid") and os.geteuid() != 0
+
+if WINDOWS:
+    # Git Bash reads C:/x, not C:\x, and a kit's files end their lines with LF.
+    _windows_text = pathlib.WindowsPath.__str__
+    pathlib.WindowsPath.__str__ = lambda self: _windows_text(self).replace("\\", "/")
+    pathlib.WindowsPath.write_text = lambda self, text: self.write_bytes(text.encode())
+    _temp = str(pathlib.Path(tempfile.gettempdir()))
+    _temp_in_bash = subprocess.run([BASH, "-c", "pwd"], cwd=_temp, capture_output=True, text=True).stdout.strip()
+
+
+def paths(text):
+    """Text from Git Bash with its names for the tests' folders, such as /tmp/x, as Python names them: C:/Users/me/Temp/x."""
+    return text.replace(_temp_in_bash + "/", _temp + "/") if WINDOWS else text
+
+
+def run_bash(args, **kwargs):
+    result = subprocess.run(args, **kwargs)
+    result.stdout, result.stderr = paths(result.stdout), paths(result.stderr)
+    return result
+
 
 GIT_ENV = {
     **os.environ,
@@ -70,7 +93,7 @@ class CloseIssuesTest(unittest.TestCase):
 
     def close(self, notes, *args):
         write(self.dir, "notes.md", notes)
-        env = {**GIT_ENV, "GH_DIR": str(self.dir), "PATH": f"{self.dir}/bin:{os.environ['PATH']}"}
+        env = {**GIT_ENV, "GH_DIR": str(self.dir), "PATH": f"{self.dir}/bin{os.pathsep}{os.environ['PATH']}"}
         env.pop("GITHUB_REPOSITORY", None)
         return subprocess.run(["python3", str(REPO / "scripts/close_issues.py"), "--repo", "example/kit",
                                "--version", "1.2.0", "--notes", str(self.dir / "notes.md"), *args],
@@ -204,7 +227,7 @@ class VersionTest(unittest.TestCase):
         self.assertIn(f"\nversion={version}\n", AGD.read_text())
 
     def test_script_has_no_syntax_errors(self):
-        result = subprocess.run([BASH, "-n", str(AGD)], capture_output=True, text=True)
+        result = run_bash([BASH, "-n", str(AGD)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_bump_sets_version_line_and_changelog(self):
@@ -293,6 +316,11 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn("agd-0.1.0/" + rel, listed)
         for rel in setup:
             self.assertNotIn("agd-0.1.0/" + rel, listed)
+
+    def test_scripts_keep_lf_line_endings_in_every_clone(self):
+        scripts = ["bin/agd", "install.sh", *(f"scripts/{path.name}" for path in (REPO / "scripts").glob("*.sh"))]
+        eol = run(["git", "check-attr", "eol", *scripts], REPO).stdout.splitlines()
+        self.assertEqual(eol, [f"{script}: eol: lf" for script in scripts])
 
 
 class ActionPinTest(unittest.TestCase):
@@ -386,7 +414,7 @@ class InstallTest(unittest.TestCase):
         self.env = {k: v for k, v in GIT_ENV.items() if k != "AGD_INSTALL_DIR"}
         # install.sh fetches https://github.com/Zejnilovic/agd.git; make that the temporary repository.
         self.env.update({"HOME": str(self.home), "GIT_CONFIG_COUNT": "1",
-                         "GIT_CONFIG_KEY_0": f"url.file://{self.repo}.insteadOf",
+                         "GIT_CONFIG_KEY_0": f"url.{self.repo.as_uri()}.insteadOf",
                          "GIT_CONFIG_VALUE_0": "https://github.com/Zejnilovic/agd.git"})
 
     def tearDown(self):
@@ -402,18 +430,18 @@ class InstallTest(unittest.TestCase):
     def install(self, *args, piped=False):
         """Runs install.sh, or pipes it into bash the way curl ... | bash does."""
         if piped:
-            return subprocess.run([BASH, "-s", "--", *args], input=INSTALL.read_text(), env=self.env,
-                                  capture_output=True, text=True)
-        return subprocess.run([BASH, str(INSTALL), *args], env=self.env, stdin=subprocess.DEVNULL,
+            with INSTALL.open("rb") as script:
+                return run_bash([BASH, "-s", "--", *args], stdin=script, env=self.env, capture_output=True, text=True)
+        return run_bash([BASH, str(INSTALL), *args], env=self.env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True)
 
     def installed(self, folder):
         agd = pathlib.Path(folder) / "agd"
         self.assertTrue(os.access(agd, os.X_OK), agd)
-        return subprocess.run([BASH, str(agd), "--version"], capture_output=True, text=True).stdout.strip()
+        return run_bash([BASH, str(agd), "--version"], capture_output=True, text=True).stdout.strip()
 
     def test_script_has_no_syntax_errors(self):
-        result = subprocess.run([BASH, "-n", str(INSTALL)], capture_output=True, text=True)
+        result = run_bash([BASH, "-n", str(INSTALL)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_piped_install_takes_the_latest_release_into_local_bin_and_says_how_to_reach_it(self):
@@ -431,7 +459,7 @@ class InstallTest(unittest.TestCase):
         self.release("0.1.0")
         self.release("0.2.0")
         folder = self.home / "tools"
-        self.env["PATH"] = f"{folder}:{self.env['PATH']}"
+        self.env["PATH"] = f"{folder}{os.pathsep}{self.env['PATH']}"
         result = self.install("--version", "0.1.0", "--dir", str(folder))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.installed(folder), "agd 0.1.0")
@@ -458,7 +486,7 @@ class InstallTest(unittest.TestCase):
         first, folder = self.home / "first", self.home / "tools"
         write(first, "agd", "#!/usr/bin/env bash\necho other\n")
         (first / "agd").chmod(0o755)
-        self.env.update({"AGD_INSTALL_DIR": str(folder), "PATH": f"{first}:{folder}:{self.env['PATH']}"})
+        self.env.update({"AGD_INSTALL_DIR": str(folder), "PATH": f"{first}{os.pathsep}{folder}{os.pathsep}{self.env['PATH']}"})
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.installed(folder), "agd 0.1.0")
@@ -519,11 +547,13 @@ class AgdCase(unittest.TestCase):
         run(["git", "tag", f"v{version}"], self.source)
 
     def agd(self, *args):
-        return subprocess.run([BASH, str(AGD), "-C", str(self.project), *args], env=self.env,
+        return run_bash([BASH, str(AGD), "-C", str(self.project), *args], env=self.env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
     def agd_answering(self, answer, *args):
         """Runs agd with a terminal as its input, and types answer into it."""
+        if WINDOWS:
+            self.skipTest("Python has no pseudo-terminals on Windows")
         import pty
 
         terminal, agd_side = pty.openpty()
@@ -538,7 +568,7 @@ class AgdCase(unittest.TestCase):
         return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
     def lock_lines(self, kind):
-        lines = (self.project / ".agd.lock").read_text().splitlines()
+        lines = paths((self.project / ".agd.lock").read_text()).splitlines()
         return [line for line in lines if line.startswith(kind + " ")]
 
     def blob(self, version, rel):
@@ -642,7 +672,7 @@ class AgdInitTest(AgdCase):
         self.assert_init_installs_everything()
         self.assertEqual(len(self.lock_lines("file")), len(self.KIT))
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    @unittest.skipUnless(CAN_DENY_WRITING, "this user can write everywhere, or this is Windows")
     def test_init_changes_nothing_when_it_cant_write_a_folder_or_the_lock(self):
         self.release("1.0.0")
         skills = self.project / ".claude/skills"
@@ -668,10 +698,10 @@ class AgdInitTest(AgdCase):
         self.release("1.0.0")
         # agd makes a folder in the project for each file, with the lock still to write.
         tools = pathlib.Path(self._tmp.name) / "tools"
-        write(tools, "mkdir", f'#!/bin/sh\ncase "$*" in *"{self.project}"*) kill -TERM "$PPID" ;; esac\n'
-                              f'exec {shutil.which("mkdir")} "$@"\n')
+        write(tools, "mkdir", f'#!/bin/sh\ncase "$*" in */project/*) kill -TERM "$PPID" ;; esac\n'
+                              f'exec "{pathlib.Path(shutil.which("mkdir"))}" "$@"\n')
         (tools / "mkdir").chmod(0o755)
-        self.env["PATH"] = f"{tools}:{self.env['PATH']}"
+        self.env["PATH"] = f"{tools}{os.pathsep}{self.env['PATH']}"
         self.assert_init_installs_everything()
 
     def test_init_refuses_a_project_that_is_set_up(self):
@@ -861,7 +891,7 @@ class AgdAnySourceTest(AgdCase):
                 name = given.removesuffix("@1.0.0")
                 self.assertEqual(self.agd("pin", name).returncode, 0)
                 self.assertEqual(self.lock_lines("pin"), ["pin team-kit"])
-                completion = subprocess.run([BASH, str(AGD), "__complete", "init", f"{name}@"], cwd=self.project, env=self.env,
+                completion = run_bash([BASH, str(AGD), "__complete", "init", f"{name}@"], cwd=self.project, env=self.env,
                                             stdin=subprocess.DEVNULL, capture_output=True, text=True)
                 self.assertEqual(sorted(completion.stdout.split()), [f"{name}@1.0.0", f"{name}@1.1.0"])
                 self.assertEqual(self.agd("uninstall", "--yes").returncode, 0)
@@ -870,7 +900,7 @@ class AgdAnySourceTest(AgdCase):
         self.release("1.0.0")
         folder = self.project / "git.corp.example/team/team-kit"
         run(["git", "clone", "-q", str(self.source), str(folder)], self.project)
-        result = subprocess.run([BASH, str(AGD), "init", "git.corp.example/team/team-kit"], cwd=self.project, env=self.env,
+        result = run_bash([BASH, str(AGD), "init", "git.corp.example/team/team-kit"], cwd=self.project, env=self.env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(self.lock_lines("source")[0], r"^source team-kit /.*/git\.corp\.example/team/team-kit 1\.0\.0$")
@@ -962,7 +992,7 @@ class AgdSourceTest(AgdCase):
         return (self.project / rel).read_text()
 
     def lock(self):
-        return (self.project / ".agd.lock").read_text()
+        return paths((self.project / ".agd.lock").read_text())
 
     def test_init_of_a_second_source_adds_it_next_to_ours(self):
         self.init()
@@ -1117,7 +1147,7 @@ class AgdSourceTest(AgdCase):
         self.team(packs="min-agd 99.0.0\n" + packs, version="1.1.0")
         self.assert_update_changes_nothing_then_works("needs agd 99.0.0", lambda: self.team(packs=packs, version="1.2.0"))
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    @unittest.skipUnless(CAN_DENY_WRITING, "this user can write everywhere, or this is Windows")
     def test_update_changes_nothing_when_it_cant_write_a_file(self):
         self.update_due()
         for rel, mode in ((".claude/skills/implementation", 0o555), (".claude/skills/react", 0o555),
@@ -1140,9 +1170,9 @@ class AgdSourceTest(AgdCase):
         self.update_due()
         # The first folder agd makes is for the added file, with the lock still to write.
         tools = pathlib.Path(self._tmp.name) / "tools"
-        write(tools, "mkdir", f'#!/bin/sh\nkill -TERM "$PPID"\nexec {shutil.which("mkdir")} "$@"\n')
+        write(tools, "mkdir", f'#!/bin/sh\nkill -TERM "$PPID"\nexec "{pathlib.Path(shutil.which("mkdir"))}" "$@"\n')
         (tools / "mkdir").chmod(0o755)
-        self.env["PATH"] = f"{tools}:{self.env['PATH']}"
+        self.env["PATH"] = f"{tools}{os.pathsep}{self.env['PATH']}"
         self.assert_updated(self.agd("update"))
 
     def test_a_path_two_sources_add_goes_to_the_first(self):
@@ -1201,7 +1231,7 @@ class AgdSourceTest(AgdCase):
         self.assertIn("no source named nobody", result.stderr)
         self.assertEqual(self.lock(), before)
 
-        completion = subprocess.run([BASH, str(AGD), "__complete", "update", "--to", ""], cwd=self.project,
+        completion = run_bash([BASH, str(AGD), "__complete", "update", "--to", ""], cwd=self.project,
                                     env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(completion.stdout.split(), ["agentic-defaults@1.0.0", "agentic-defaults@1.1.0",
                                                      "team@1.0.0", "team@1.1.0"])
@@ -1410,7 +1440,7 @@ class AgdPacksTest(AgdCase):
         self.assertEqual(sorted(self.project.rglob("*")), before)
         self.assertEqual((self.project / ".agd.lock").read_text(), lock)
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    @unittest.skipUnless(CAN_DENY_WRITING, "this user can write everywhere, or this is Windows")
     def test_a_command_that_cant_save_the_lock_fails_and_works_once_it_can(self):
         dev = ".claude/agents/developer.md"
         self.init()
@@ -1444,7 +1474,7 @@ class AgdPacksTest(AgdCase):
         (self.project / ".claude/skills/flask").unlink()
         self.assert_add_installs_flask()
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write everywhere")
+    @unittest.skipUnless(CAN_DENY_WRITING, "this user can write everywhere, or this is Windows")
     def test_add_changes_nothing_when_it_cant_write_the_lock(self):
         self.only_core()
         lock = self.project / ".agd.lock"
@@ -1457,10 +1487,10 @@ class AgdPacksTest(AgdCase):
         self.only_core()
         # agd makes a folder in the project for each file, with the lock still to write.
         tools = pathlib.Path(self._tmp.name) / "tools"
-        write(tools, "mkdir", f'#!/bin/sh\ncase "$*" in *"{self.project}"*) kill -TERM "$PPID" ;; esac\n'
-                              f'exec {shutil.which("mkdir")} "$@"\n')
+        write(tools, "mkdir", f'#!/bin/sh\ncase "$*" in */project/*) kill -TERM "$PPID" ;; esac\n'
+                              f'exec "{pathlib.Path(shutil.which("mkdir"))}" "$@"\n')
         (tools / "mkdir").chmod(0o755)
-        self.env["PATH"] = f"{tools}:{self.env['PATH']}"
+        self.env["PATH"] = f"{tools}{os.pathsep}{self.env['PATH']}"
         self.assert_add_installs_flask()
 
     def test_add_installs_the_pack_and_the_packs_it_requires(self):
@@ -1617,7 +1647,7 @@ class AgdRefTest(AgdCase):
             self.assertEqual(list(self.project.iterdir()), [], ref)
 
     def test_an_existing_folder_is_a_source(self):
-        result = subprocess.run([BASH, str(AGD), "-C", str(self.project), "init", "source"], cwd=self.source.parent,
+        result = run_bash([BASH, str(AGD), "-C", str(self.project), "init", "source"], cwd=self.source.parent,
                                 env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.lock_lines("source"), [f"source source {self.source.resolve()} 1.0.0"])
@@ -2038,7 +2068,7 @@ class AgdMovedTagTest(AgdCase):
         return self.commit("v1.0.0")
 
     def lock(self):
-        return (self.project / ".agd.lock").read_text()
+        return paths((self.project / ".agd.lock").read_text())
 
     def test_init_records_the_commit_behind_the_release(self):
         self.assertEqual(self.lock_lines("commit"), [f"commit agentic-defaults {self.was}"])
@@ -2227,7 +2257,7 @@ class AgdLatestTest(AgdCase):
         self.commit()
         self.assertEqual(self.agd("init", "--latest").returncode, 0)
         def complete(*words):
-            return subprocess.run([BASH, str(AGD), "__complete", *words], cwd=self.project, env=self.env,
+            return run_bash([BASH, str(AGD), "__complete", *words], cwd=self.project, env=self.env,
                                   stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout.split()
         for words in (("init", "--"), ("adopt", "--"), ("update", "--")):
             self.assertIn("--latest", complete(*words), words)
@@ -2448,7 +2478,7 @@ class AgdCheckTest(AgdCase):
             write(self.source, "packs.txt", packs)
         for rel, text in (files or {}).items():
             write(self.source, rel, text)
-        return subprocess.run([BASH, str(AGD), "check", str(self.source)], env=self.env,
+        return run_bash([BASH, str(AGD), "check", str(self.source)], env=self.env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
     def test_a_clean_source_passes_and_check_writes_nothing(self):
@@ -2471,7 +2501,7 @@ class AgdCheckTest(AgdCase):
             self.assertIn(f"warning  {line}", result.stdout)
 
     def test_check_defaults_to_the_current_folder(self):
-        result = subprocess.run([BASH, str(AGD), "check"], cwd=self.source, env=self.env,
+        result = run_bash([BASH, str(AGD), "check"], cwd=self.source, env=self.env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -2507,7 +2537,7 @@ class AgdCheckTest(AgdCase):
     def test_latest_checks_a_source_without_a_release_tag(self):
         run(["git", "tag", "-d", "v1.0.0"], self.source)
         self.assertEqual(self.check().returncode, 1)
-        result = subprocess.run([BASH, str(AGD), "check", str(self.source), "--latest"], env=self.env,
+        result = run_bash([BASH, str(AGD), "check", str(self.source), "--latest"], env=self.env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("No problems", result.stdout)
@@ -2547,7 +2577,7 @@ class AgdCheckTest(AgdCase):
     def test_check_is_quiet_about_binary_files(self):
         (self.source / "kit/.claude/skills/flask/logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x80tools: x\n")
         env = {**self.env, "LC_ALL": "en_US.UTF-8"}
-        result = subprocess.run([BASH, str(AGD), "check", str(self.source)], env=env,
+        result = run_bash([BASH, str(AGD), "check", str(self.source)], env=env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("awk", result.stderr)
@@ -2565,7 +2595,7 @@ class AgdCheckTest(AgdCase):
         self.assertRegex(result.stdout, r"error .*v<major\.minor\.patch>")
 
     def test_a_folder_that_isnt_a_git_repository_stops(self):
-        result = subprocess.run([BASH, str(AGD), "check", str(self.project)], env=self.env,
+        result = run_bash([BASH, str(AGD), "check", str(self.project)], env=self.env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
         self.assertIn("isn't a git repository", result.stderr)
@@ -2587,7 +2617,7 @@ class AgdVerifyTest(AgdCase):
                 if line.split(" ", 1)[0] in ("error", "warning")]
 
     def lock_line(self, prefix):
-        lines = (self.project / ".agd.lock").read_text().splitlines()
+        lines = paths((self.project / ".agd.lock").read_text()).splitlines()
         return next(number for number, line in enumerate(lines, 1) if line.startswith(prefix))
 
     def edit(self, rel, old, new):
@@ -2940,7 +2970,7 @@ class AgdResolveTest(AgdCase):
         return (self.project / rel).read_text()
 
     def lock_text(self):
-        return (self.project / ".agd.lock").read_text()
+        return paths((self.project / ".agd.lock").read_text())
 
     def test_diff_shows_your_changes_and_the_kits_and_writes_nothing(self):
         write(self.project, self.DEV, self.dev("Line one.", "Our line one."))
@@ -3055,8 +3085,14 @@ class WithoutGhAndFzf:
 
     @classmethod
     def setUpClass(cls):
-        # A folder with links to every other command on PATH.
         cls._bin = tempfile.TemporaryDirectory()
+        if WINDOWS:
+            # Programs there need the DLLs next to them, so leave out the folders with gh and fzf instead.
+            cls._path = os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep)
+                                        if not any(shutil.which(name, path=folder) for name in ("gh", "fzf")))
+            return
+        # A folder with links to every other command on PATH.
+        cls._path = cls._bin.name
         for folder in os.environ["PATH"].split(os.pathsep):
             if not os.path.isdir(folder):
                 continue
@@ -3071,7 +3107,7 @@ class WithoutGhAndFzf:
 
     def setUp(self):
         super().setUp()
-        self.env["PATH"] = self._bin.name
+        self.env["PATH"] = self._path
 
     def fake_fzf(self, picks, code=0):
         folder = pathlib.Path(self._tmp.name) / "fzf-bin"
@@ -3079,7 +3115,7 @@ class WithoutGhAndFzf:
         lines = "".join(f"echo '{pick}'\n" for pick in picks)
         write(folder, "fzf", f'#!/bin/sh\nprintf "%s\\n" "$@" >"{log}"\ncat >"{log}.input"\n{lines}exit {code}\n')
         (folder / "fzf").chmod(0o755)
-        self.env["PATH"] = f"{folder}:{self.env['PATH']}"
+        self.env["PATH"] = f"{folder}{os.pathsep}{self.env['PATH']}"
         return log
 
 
@@ -3192,7 +3228,7 @@ class AgdFeedbackTest(WithoutGhAndFzf, AgdCase):
         write(folder, "gh", '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done >"$GH_LOG"\n'
                             'while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cat "$2" >"$GH_LOG.body"; shift; done\n')
         (folder / "gh").chmod(0o755)
-        self.env.update({"PATH": f"{folder}:{self._bin.name}", "GH_LOG": str(log)})
+        self.env.update({"PATH": f"{folder}{os.pathsep}{self._path}", "GH_LOG": str(log)})
         return log
 
     def test_a_source_not_on_github_gets_the_title_body_and_url_printed(self):
@@ -3456,7 +3492,7 @@ class AgdHomeTest(AgdCase):
         run(["git", "tag", f"v{version}"], repo)
 
     def run_agd(self, *args, cwd=None, env=None):
-        return subprocess.run([BASH, str(AGD), *args], cwd=cwd or self.project, env=env or self.env,
+        return run_bash([BASH, str(AGD), *args], cwd=cwd or self.project, env=env or self.env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
     def home_files(self):
@@ -3750,9 +3786,9 @@ class AgdUnsafePathTest(AgdCase):
         run(["git", "init", "-q", "-b", "main"], repo)
 
         def git(*args, stdin=""):
-            done = subprocess.run(["git", *args], cwd=repo, env=GIT_ENV, input=stdin, capture_output=True, text=True)
+            done = subprocess.run(["git", *args], cwd=repo, env=GIT_ENV, input=stdin.encode(), capture_output=True)
             self.assertEqual(done.returncode, 0, done.stderr)
-            return done.stdout.strip()
+            return done.stdout.decode().strip()
 
         blob = git("hash-object", "-w", "--stdin", stdin="Runs.\n")
         tree = git("mktree", "--missing", stdin=f"100644 blob {blob}\tPWNED\n")
@@ -3791,7 +3827,7 @@ class AgdCompletionTest(AgdCase):
 
     def complete(self, *words, cwd=None):
         """The candidates for the last word, after the words before it."""
-        result = subprocess.run([BASH, str(AGD), "__complete", *words], cwd=cwd or self.project, env=self.env,
+        result = run_bash([BASH, str(AGD), "__complete", *words], cwd=cwd or self.project, env=self.env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return sorted(result.stdout.split())
@@ -3869,7 +3905,7 @@ class AgdCompletionTest(AgdCase):
         def tab(line):
             shell = (f'{script.stdout}\nCOMP_LINE="{line}"; COMP_POINT=${{#COMP_LINE}}; _agd\n'
                      'printf "%s\\n" "${COMPREPLY[@]}"')
-            result = subprocess.run([BASH, "-c", shell], cwd=self.project, env=self.env, capture_output=True,
+            result = run_bash([BASH, "-c", shell], cwd=self.project, env=self.env, capture_output=True,
                                     text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             return sorted(result.stdout.split())

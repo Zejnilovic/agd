@@ -6,3 +6,7 @@
 /.claude export-ignore
 /.local_context export-ignore
 CONTEXT.md export-ignore
+
+# Bash needs LF line endings, also in a clone where git's core.autocrlf would write CRLF, as Git for Windows does.
+/bin/agd text eol=lf
+*.sh text eol=lf

@@ -83,7 +83,7 @@ No Makefile yet; these are the real commands under the standard names.
 
 ### Tests
 
-- Tests live in `tests/test_agd.py`. They never use the network: they build temporary source repositories and point `AGD_CACHE` at a temporary folder. To fake a GitHub URL, set git's `url.<path>.insteadOf` through `GIT_CONFIG_*` variables.
+- Tests live in `tests/test_agd.py`. They never use the network: they build temporary source repositories and point `AGD_CACHE` at a temporary folder. Run bash through `run_bash`, join `PATH` with `os.pathsep`, and read a lock through `lock_lines` or `paths`, so the tests also work in Git Bash on Windows. To fake a GitHub URL, set git's `url.<path>.insteadOf` through `GIT_CONFIG_*` variables.
 - Try a change that affects installs on real projects, for example with agentic-defaults as the source.
 
 ### Script rules

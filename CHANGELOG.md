@@ -13,6 +13,7 @@ A bullet can end with the issues it touches: `(#12)` means this release fixes #1
 - `agd init`, `adopt`, `pin` and `unpin` take a source on another git host by name: `git.corp.example/team/kit` is `https://git.corp.example/team/kit.git`, with nested groups too, as on GitLab. The host needs a dot, and a folder with that path comes first. `.agd.lock` keeps the full URL, as before. [A kit on your own git host](https://zejnilovic.github.io/agd/guides/company-networks/#a-kit-on-your-own-git-host) (#5)
 - `agd show <kit>` prints what a kit offers before you install it: its description, releases, the agd it needs, and its packs with their agents and skills. It takes a kit as `agd init` does, and writes nothing in the project. [show](https://zejnilovic.github.io/agd/reference/commands/#show) (#4)
 - Kits can describe themselves with `description`, `homepage` and `keywords` lines in `packs.txt`. They are optional, and older agd ignores them, so a kit that adds them still installs with any agd. `agd check` warns about a malformed one. [packs.txt](https://zejnilovic.github.io/agd/sources/#packstxt) (ref #4)
+- agd's scripts keep LF line endings in every clone. Git for Windows writes CRLF by default, and an agd cloned that way didn't start in WSL. (ref #20)
 
 ## 0.5.7 (2026-12-26)
 
