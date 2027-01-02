@@ -6,7 +6,7 @@ Version numbers: **major** when the lock or `packs.txt` format changes and proje
 
 A bullet can end with the issues it touches: `(#12)` means this release fixes #12, `(ref #20)` means a related change that leaves #20 open, and they combine as `(ref #20, ref #11, #12)`. When the release is out, each issue gets a comment, and the fixed ones are closed.
 
-## 0.6.0 (unreleased)
+## 0.6.0 (2027-01-02)
 
 - `agd verify --base` warns when an agent's `tools:` line changed since that commit, and names the tools the agent gained and lost, so a pull request can't quietly let a reviewer run commands. A removed line warns too, since an agent without one may get every tool. `--strict` makes it an error, so a check that uses it can now fail on such a change. [Check pull requests](https://zejnilovic.github.io/agd/guides/verify/) (#21)
 - `agd status` and `agd update` mark changed and new files that can run something: scripts, also those without the executable bit, hook and MCP server settings, and agents or skills with `hooks:` in their front matter. The marks show in the automatic-updates pull request too. [Files that can run something](https://zejnilovic.github.io/agd/guides/updates/#files-that-can-run-something) (#22)
