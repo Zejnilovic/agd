@@ -903,7 +903,7 @@ class AgdAnySourceTest(AgdCase):
         result = run_bash([BASH, str(AGD), "init", "git.corp.example/team/team-kit"], cwd=self.project, env=self.env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(self.lock_lines("source")[0], r"^source team-kit /.*/git\.corp\.example/team/team-kit 1\.0\.0$")
+        self.assertRegex(self.lock_lines("source")[0], r"^source team-kit (/|[A-Z]:/).*/git\.corp\.example/team/team-kit 1\.0\.0$")
 
     def test_a_path_that_is_no_name_with_a_host_is_refused(self):
         for given in ("team/sub/team-kit", "git.corp.example/../team-kit", "git.corp.example//team-kit", "git.corp.example/team/..",
@@ -1650,7 +1650,10 @@ class AgdRefTest(AgdCase):
         result = run_bash([BASH, str(AGD), "-C", str(self.project), "init", "source"], cwd=self.source.parent,
                                 env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.lock_lines("source"), [f"source source {self.source.resolve()} 1.0.0"])
+        kind, name, folder, version = self.lock_lines("source")[0].split()
+        self.assertEqual((kind, name, version), ("source", "source", "1.0.0"))
+        # Not compared as text: Windows also has short names for folders, such as RUNNER~1.
+        self.assertTrue(os.path.samefile(folder, self.source), folder)
 
 
 class AgdPinTest(AgdCase):
@@ -1682,9 +1685,11 @@ class AgdPinTest(AgdCase):
         self.assertEqual(self.lock_lines("pin"), ["pin agentic-defaults"])
 
     def test_pin_takes_the_source_as_given_to_init(self):
+        self.assertEqual(self.agd("uninstall", "--yes").returncode, 0)
+        self.assertEqual(self.agd("init", str(self.source)).returncode, 0)
         result = self.agd("pin", str(self.source))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.lock_lines("pin"), ["pin agentic-defaults"])
+        self.assertEqual(self.lock_lines("pin"), ["pin source"])
 
     def test_pin_at_a_version_moves_and_pins(self):
         result = self.agd("pin", "agentic-defaults@1.1.0")
@@ -2302,7 +2307,8 @@ class AgdSkillFolderTest(AgdCase):
         self.release("1.0.0")
         write(self.project, ".agents/skills/implementation/SKILL.md", "From another tool.\n")
         (self.project / ".claude/skills").mkdir(parents=True)
-        (self.project / ".claude/skills/implementation").symlink_to("../../.agents/skills/implementation")
+        (self.project / ".claude/skills/implementation").symlink_to(
+            os.path.join("..", "..", ".agents", "skills", "implementation"), target_is_directory=True)
         result = self.agd("init")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([p.name for p in (self.project / ".agents/skills/implementation").iterdir()], ["SKILL.md"])
@@ -3530,10 +3536,15 @@ class AgdHomeTest(AgdCase):
         self.assertTrue((self.project / "AGENTS.md").exists())
         self.assertEqual(self.home_files(), [])
 
-    def test_home_with_another_folder_or_no_home_stops(self):
+    def test_home_with_another_folder_stops(self):
         result = self.run_agd("--home", "-C", str(self.project), "init")
         self.assertEqual(result.returncode, 2)
         self.assertIn("--home", result.stderr)
+        self.assertEqual(self.home_files(), [])
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    @unittest.skipIf(WINDOWS, "Git Bash sets HOME when it is missing, so this would install in the user's real home")
+    def test_home_without_a_home_stops(self):
         no_home = {key: value for key, value in self.env.items() if key != "HOME"}
         result = self.run_agd("--home", "init", env=no_home)
         self.assertEqual(result.returncode, 2)
