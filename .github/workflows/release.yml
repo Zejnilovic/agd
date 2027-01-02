@@ -4,7 +4,7 @@ name: Release
 # release with the archive agd-<version>.tar.gz, the plain script agd, the Windows packages
 # agd-<version>-windows-<x64|arm64>.zip and their SHA256SUMS, attests that this workflow built them, points the
 # formula in Zejnilovic/homebrew-tap at the archive, and moves Zejnilovic/agd-action to the new agd and starts its
-# release. It closes or comments on the issues the notes name. Then it installs the release every documented way, and checks the plain script's
+# release. It closes or comments on the issues the notes name. Once agd is in WinGet, it submits the new version there. Then it installs the release every documented way, and checks the plain script's
 # attestation.
 # Start it from the Actions tab. A dry run does everything but push, and shows the notes and the formula; it
 # attests the files it built too, so the attestation is tested before a release.
@@ -36,6 +36,7 @@ jobs:
       attestations: write
     outputs:
       version: ${{ steps.prepare.outputs.version }}
+      in_winget: ${{ steps.winget.outputs.found }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -118,6 +119,19 @@ jobs:
           { echo "## Zejnilovic/agd-action $action_version"; echo; echo '```diff'
             git -C "$RUNNER_TEMP/action" diff
             echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # WinGet gets the first version by hand, with the WinGet workflow; the releases after it go there by themselves.
+      - name: Prepare the WinGet manifests
+        id: winget
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/winget.sh "$VERSION" "$DIST/SHA256SUMS" "$RUNNER_TEMP/winget"
+          { echo '## WinGet manifests'; echo; echo '```yaml'; cat "$RUNNER_TEMP/winget"/*.yaml; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if gh api --silent repos/microsoft/winget-pkgs/contents/manifests/z/Zejnilovic/agd; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Zejnilovic.agd isn't in WinGet yet, so this release isn't submitted there. To submit it, run the WinGet workflow."
+          fi
       - name: Push the commit and tag
         if: ${{ !inputs.dry_run }}
         run: git push --atomic origin "HEAD:$GITHUB_REF_NAME" "v$VERSION"
@@ -247,3 +261,14 @@ jobs:
       - name: Run it in CMD
         shell: cmd
         run: agd --version | findstr /c:"agd %VERSION%"
+
+  winget:
+    # Opens the pull request for the new version in microsoft/winget-pkgs.
+    needs: [release, verify-windows]
+    if: ${{ !inputs.dry_run && needs.release.outputs.in_winget == 'true' }}
+    uses: ./.github/workflows/winget.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+      submit: true
+    secrets:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}

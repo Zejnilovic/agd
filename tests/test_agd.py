@@ -247,7 +247,7 @@ class VersionTest(unittest.TestCase):
 
 
 class ReleaseTest(unittest.TestCase):
-    """scripts/release.sh, scripts/formula.sh and scripts/windows_zips.sh, which the Release workflow runs."""
+    """scripts/release.sh, scripts/formula.sh, scripts/windows_zips.sh and scripts/winget.sh, which the workflows run."""
 
     CHANGELOG = "# Changelog\n\nWhat changed.\n\n## 0.1.0 (unreleased)\n\n- First release.\n- Fast.\n"
 
@@ -312,6 +312,36 @@ class ReleaseTest(unittest.TestCase):
                 header = int.from_bytes(exe[0x3C:0x40], "little")
                 self.assertEqual(exe[header:header + 4], b"PE\0\0")
                 self.assertEqual(int.from_bytes(exe[header + 4:header + 6], "little"), machine)
+
+    def winget(self, sums):
+        write(self.root, "SHA256SUMS", sums)
+        return run(["bash", str(REPO / "scripts/winget.sh"), "0.1.0", "SHA256SUMS", "manifests"], self.root)
+
+    def test_winget_manifests_name_the_zips_and_warn(self):
+        sums = {"agd-0.1.0.tar.gz": "0a" * 32, "agd": "1b" * 32, "agd-0.1.0-windows-x64.zip": "ab" * 32,
+                "agd-0.1.0-windows-arm64.zip": "cd" * 32}
+        result = self.winget("".join(f"{value}  {name}\n" for name, value in sums.items()))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        names = ["Zejnilovic.agd.installer.yaml", "Zejnilovic.agd.locale.en-US.yaml", "Zejnilovic.agd.yaml"]
+        self.assertEqual(sorted(os.listdir(os.path.join(self.root, "manifests"))), names)
+        for name in names:
+            text = self.read(f"manifests/{name}")
+            self.assertIn("\nPackageIdentifier: Zejnilovic.agd\nPackageVersion: 0.1.0\n", text)
+        installer, locale = (self.read(f"manifests/{name}") for name in names[:2])
+        for arch in ("x64", "arm64"):
+            zip_name = f"agd-0.1.0-windows-{arch}.zip"
+            self.assertIn(f"- Architecture: {arch}\n"
+                          f"  InstallerUrl: https://github.com/Zejnilovic/agd/releases/download/v0.1.0/{zip_name}\n"
+                          f"  InstallerSha256: {sums[zip_name].upper()}\n", installer)
+        self.assertIn("- PackageIdentifier: Git.Git\n", installer)
+        self.assertRegex(locale, r"\nShortDescription: .*experimental")
+        self.assertRegex(locale, r"\nInstallationNotes: .*\n.*experimental")
+
+    def test_winget_manifests_need_the_checksum_of_both_zips(self):
+        result = self.winget("ab" * 32 + "  agd-0.1.0-windows-x64.zip\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("agd-0.1.0-windows-arm64.zip", result.stderr)
+        self.assertFalse(pathlib.Path(self.root, "manifests").exists())
 
     def test_archive_leaves_out_the_agentic_setup(self):
         # The Release workflow builds the archive with git archive; .gitattributes decides what it holds.

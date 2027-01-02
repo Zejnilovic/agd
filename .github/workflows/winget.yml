@@ -1,0 +1,80 @@
+name: WinGet
+
+# Writes the WinGet manifests of a released agd, installs and removes it with them on Windows, and, with submit, opens
+# the pull request in microsoft/winget-pkgs. The Release workflow calls it once the package Zejnilovic.agd is there.
+# The first version is submitted from the Actions tab, and so is a version whose submission failed.
+# WINGET_TOKEN: a classic token with public_repo, since wingetcreate forks winget-pkgs and opens the pull request as
+# its owner.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The released version, such as 0.6.0
+        type: string
+        required: true
+      submit:
+        description: Open the pull request in microsoft/winget-pkgs
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      submit:
+        type: boolean
+        default: false
+    secrets:
+      WINGET_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+      MANIFESTS: manifests/z/Zejnilovic/agd/${{ inputs.version }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - name: Write the manifests
+        shell: bash
+        run: |
+          curl -fsSL -o SHA256SUMS "https://github.com/Zejnilovic/agd/releases/download/v$VERSION/SHA256SUMS"
+          bash scripts/winget.sh "$VERSION" SHA256SUMS "$MANIFESTS"
+          { echo "## WinGet manifests for $VERSION"; echo; echo '```yaml'; cat "$MANIFESTS"/*.yaml; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Install, run and remove agd with them
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          winget --version
+          winget validate --manifest $env:MANIFESTS
+          winget settings --enable LocalManifestFiles
+          winget install --manifest $env:MANIFESTS --accept-package-agreements --accept-source-agreements --disable-interactivity
+          # A new terminal would have the PATH that WinGet changed.
+          $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+          if ((agd --version) -ne "agd $env:VERSION") { throw "agd --version doesn't print agd $env:VERSION" }
+          winget uninstall --manifest $env:MANIFESTS --disable-interactivity
+          if (Get-Command agd -ErrorAction SilentlyContinue) { throw "agd is still there after winget uninstall" }
+      # Also without submit, to show that it runs here.
+      - name: Get wingetcreate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release download --repo microsoft/winget-create --pattern wingetcreate.exe
+          ./wingetcreate.exe info
+      - name: Open the pull request
+        if: ${{ inputs.submit }}
+        env:
+          # wingetcreate reads the token from here, so it isn't on a command line.
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) { throw "set the WINGET_TOKEN secret first" }
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./wingetcreate.exe submit --no-open --prtitle "Zejnilovic.agd version $env:VERSION" $env:MANIFESTS
