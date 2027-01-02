@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 AGD = REPO / "bin/agd"
@@ -246,7 +247,7 @@ class VersionTest(unittest.TestCase):
 
 
 class ReleaseTest(unittest.TestCase):
-    """scripts/release.sh and scripts/formula.sh, which the Release workflow runs."""
+    """scripts/release.sh, scripts/formula.sh and scripts/windows_zips.sh, which the Release workflow runs."""
 
     CHANGELOG = "# Changelog\n\nWhat changed.\n\n## 0.1.0 (unreleased)\n\n- First release.\n- Fast.\n"
 
@@ -298,6 +299,19 @@ class ReleaseTest(unittest.TestCase):
             write(self.root, "agd.rb", formula)
             check = run(["ruby", "-c", "agd.rb"], self.root)
             self.assertEqual(check.returncode, 0, check.stderr)
+
+    @unittest.skipUnless(shutil.which("go") and shutil.which("zip"), "needs go and zip")
+    def test_windows_zips_hold_the_launcher_and_the_script(self):
+        result = run(["bash", str(REPO / "scripts/windows_zips.sh"), "0.1.0", self.root], self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for arch, machine in {"x64": 0x8664, "arm64": 0xAA64}.items():
+            with self.subTest(arch), zipfile.ZipFile(pathlib.Path(self.root, f"agd-0.1.0-windows-{arch}.zip")) as archive:
+                self.assertEqual(sorted(archive.namelist()), ["LICENSE", "agd.exe", "agd.sh"])
+                self.assertEqual(archive.read("agd.sh"), AGD.read_bytes())
+                exe = archive.read("agd.exe")
+                header = int.from_bytes(exe[0x3C:0x40], "little")
+                self.assertEqual(exe[header:header + 4], b"PE\0\0")
+                self.assertEqual(int.from_bytes(exe[header + 4:header + 6], "little"), machine)
 
     def test_archive_leaves_out_the_agentic_setup(self):
         # The Release workflow builds the archive with git archive; .gitattributes decides what it holds.

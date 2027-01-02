@@ -1,10 +1,10 @@
 name: Release
 
 # Releases VERSION: dates its CHANGELOG.md entry, tags the release commit v<version>, creates the GitHub
-# release with the archive agd-<version>.tar.gz, the plain script agd and their SHA256SUMS, attests that this
-# workflow built them, points the formula in Zejnilovic/homebrew-tap at the archive, and moves Zejnilovic/agd-action
-# to the new agd and starts its release. It closes or comments on
-# the issues the notes name. Then it installs the release every documented way, and checks the plain script's
+# release with the archive agd-<version>.tar.gz, the plain script agd, the Windows packages
+# agd-<version>-windows-<x64|arm64>.zip and their SHA256SUMS, attests that this workflow built them, points the
+# formula in Zejnilovic/homebrew-tap at the archive, and moves Zejnilovic/agd-action to the new agd and starts its
+# release. It closes or comments on the issues the notes name. Then it installs the release every documented way, and checks the plain script's
 # attestation.
 # Start it from the Actions tab. A dry run does everything but push, and shows the notes and the formula; it
 # attests the files it built too, so the attestation is tested before a release.
@@ -40,6 +40,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      # For the Windows launcher.
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
       - name: Checks before release
         run: |
           bash -n bin/agd
@@ -71,7 +76,9 @@ jobs:
           git archive --format=tar.gz --prefix="agd-$VERSION/" -o "$ARCHIVE" "v$VERSION"
           # The plain script, for installs by hand from releases/latest/download/agd.
           git show "v$VERSION:bin/agd" > "$DIST/agd"
-          (cd "$DIST" && sha256sum "agd-$VERSION.tar.gz" agd > SHA256SUMS)
+          # agd.exe and the script, for PowerShell and CMD.
+          bash scripts/windows_zips.sh "$VERSION" "$DIST"
+          (cd "$DIST" && sha256sum "agd-$VERSION.tar.gz" agd "agd-$VERSION-windows-x64.zip" "agd-$VERSION-windows-arm64.zip" > SHA256SUMS)
           echo "SHA256=$(sha256sum "$ARCHIVE" | cut -d' ' -f1)" >> "$GITHUB_ENV"
       # actions/attest makes SLSA build provenance; actions/attest-build-provenance is now a wrapper of it.
       - name: Attest the release files
@@ -80,6 +87,7 @@ jobs:
           subject-path: |
             ${{ env.DIST }}/agd
             ${{ env.ARCHIVE }}
+            ${{ env.DIST }}/*.zip
             ${{ env.DIST }}/SHA256SUMS
       - name: Write the formula
         run: |
@@ -117,7 +125,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" --verify-tag --title "$VERSION" --notes-file "$NOTES" "$ARCHIVE" "$DIST/agd" "$DIST/SHA256SUMS"
+        run: gh release create "v$VERSION" --verify-tag --title "$VERSION" --notes-file "$NOTES" "$ARCHIVE" "$DIST/agd" "$DIST"/*.zip "$DIST/SHA256SUMS"
       - name: Update the formula in the tap
         if: ${{ !inputs.dry_run }}
         env:
@@ -200,3 +208,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh attestation verify "$RUNNER_TEMP/plain/agd" --repo Zejnilovic/agd
+
+  verify-windows:
+    # Runs agd.exe from the new release in PowerShell and CMD, without Git Bash.
+    needs: release
+    if: ${{ !inputs.dry_run }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      ZIP: agd-${{ needs.release.outputs.version }}-windows-${{ matrix.arch }}.zip
+    steps:
+      - name: Download the zip and check it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSLO "https://github.com/Zejnilovic/agd/releases/download/v$VERSION/$ZIP"
+          curl -fsSLO "https://github.com/Zejnilovic/agd/releases/download/v$VERSION/SHA256SUMS"
+          sha256sum -c --ignore-missing SHA256SUMS
+          gh attestation verify "$ZIP" --repo Zejnilovic/agd
+      - name: Unpack it into a folder on PATH
+        shell: pwsh
+        run: |
+          Expand-Archive $env:ZIP "$env:RUNNER_TEMP\agd"
+          "$env:RUNNER_TEMP\agd" >> $env:GITHUB_PATH
+      - name: Run it in PowerShell
+        shell: pwsh
+        run: if ((agd --version) -ne "agd $env:VERSION") { throw "agd --version doesn't print agd $env:VERSION" }
+      - name: Run it in CMD
+        shell: cmd
+        run: agd --version | findstr /c:"agd %VERSION%"

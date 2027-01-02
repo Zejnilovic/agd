@@ -114,7 +114,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
 On Linux and in Git Bash, `sha256sum -c --ignore-missing SHA256SUMS` does the same.
 
-A checksum shows the download isn't corrupt, not who built it. From 0.4.0 on, each release's `agd`, `agd-<version>.tar.gz` and `SHA256SUMS` also have a build provenance attestation: a signed record that this repository's Release workflow built them, from which commit. With the [GitHub CLI](https://cli.github.com), check the file you downloaded:
+A checksum shows the download isn't corrupt, not who built it. From 0.4.0 on, each release's `agd`, `agd-<version>.tar.gz` and `SHA256SUMS`, and the Windows zips from 0.6.0 on, also have a build provenance attestation: a signed record that this repository's Release workflow built them, from which commit. With the [GitHub CLI](https://cli.github.com), check the file you downloaded:
 
 ```bash
 gh attestation verify agd --repo Zejnilovic/agd
@@ -129,6 +129,16 @@ On success it ends with `✓ Verification succeeded!` and names `.github/workflo
     agd's tests run in Git Bash on every change, except those of its questions in a terminal, such as which packs to install, so something may still misbehave there. Commit your project before you run agd, review its changes with `git diff`, and [report what breaks](https://github.com/Zejnilovic/agd/issues). WSL is Linux, so this doesn't apply there.
 
 Run agd in Git Bash, which comes with [Git for Windows](https://git-scm.com/download/win), or in WSL. Install it there with the install script, by hand, or from a clone. In Git Bash, add `~/.local/bin` to the `PATH` in `~/.bashrc` as [shown above](#put-agd-on-your-path).
+
+### PowerShell and CMD
+
+From 0.6.0 on, each release also has `agd.exe`, which runs agd from PowerShell and CMD with the Git Bash of Git for Windows, so you don't open Git Bash yourself. Git for Windows must be installed.
+
+1. Download `agd-<version>-windows-x64.zip`, or `-arm64.zip` for an ARM computer, from the [latest release](https://github.com/Zejnilovic/agd/releases/latest).
+2. Unpack it into a folder of its own, for example `%LOCALAPPDATA%\Programs\agd`. Keep `agd.exe` and `agd.sh` together: the second is agd itself.
+3. Add that folder to your `Path`, under **Edit environment variables for your account** in Windows' settings, and open a new terminal.
+
+`agd.exe` isn't signed, so Windows may warn about it. [Check the download](#check-a-download) to see that this repository built it. To update agd, unpack a newer zip over the old one.
 
 ## Uninstall
 
