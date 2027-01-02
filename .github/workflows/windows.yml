@@ -1,13 +1,35 @@
 name: Try agd on Windows
 
-# Windows support is experimental: this runs agd's tests in Git Bash, by hand, to show what doesn't work there yet.
-# Once they pass, move windows-latest into check.yml and drop the "experimental" notes from the docs.
+# Windows support is experimental: this runs agd's tests in Git Bash, and the tests of its launcher, by hand, to show
+# what doesn't work there yet. Once they pass, move both into check.yml and drop the "experimental" notes from the docs.
 on: workflow_dispatch
 
 permissions:
   contents: read
 
 jobs:
+  launcher:
+    # agd.exe, which starts agd from PowerShell and CMD.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: launcher
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Vet
+        run: go vet ./...
+      - name: Tests
+        run: go test -v ./...
   windows:
     runs-on: windows-latest
     timeout-minutes: 60

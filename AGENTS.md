@@ -67,8 +67,8 @@ No Makefile yet; these are the real commands under the standard names.
 - `make setup`: `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` (only the docs need it)
 - `make run`: `bin/agd <command>`, for example `bin/agd -C <project> status`
 - `make build`: `.venv/bin/mkdocs build --strict`, the documentation site; it fails on a broken link
-- `make test`: `python3 -m unittest discover -s tests` (one test: `python3 -m unittest tests.test_agd.<Class>.<test>`)
-- `make lint`: `for script in bin/agd install.sh scripts/*.sh; do bash -n "$script" || exit 1; done`
+- `make test`: `python3 -m unittest discover -s tests` (one test: `python3 -m unittest tests.test_agd.<Class>.<test>`), and for a change in `launcher/` also `go -C launcher test ./...`, which off Windows runs only the tests that need no Git Bash
+- `make lint`: `for script in bin/agd install.sh scripts/*.sh; do bash -n "$script" || exit 1; done`, and for `launcher/` also `gofmt -l launcher` (prints nothing when fine) and `GOOS=windows go -C launcher vet ./...`
 - `make format`: none
 - `make check`: lint, test and build, as CI runs them on Linux and macOS (`.github/workflows/check.yml`)
 
