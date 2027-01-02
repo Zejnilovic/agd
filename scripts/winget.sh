@@ -8,7 +8,8 @@
 set -eu
 [ $# = 3 ] || { echo "Usage: bash scripts/winget.sh <version> <SHA256SUMS> <folder>" >&2; exit 2; }
 version=$1 sums=$2 out=$3 id=Zejnilovic.agd repo=https://github.com/Zejnilovic/agd
-schema=1.12.0
+# The oldest schema with all the fields below: an older WinGet warns about a schema it doesn't know.
+schema=1.10.0
 
 checksum() { # <file>: its SHA-256 in capitals, as in WinGet's manifests
   local sum

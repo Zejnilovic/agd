@@ -91,4 +91,4 @@ jobs:
           # Two different ones, since WinGet warns about two zips with the same checksum.
           printf '%064d  agd-1.0.0-windows-%s.zip\n' 1 x64 2 arm64 > "$RUNNER_TEMP/sums"
           bash scripts/winget.sh 1.0.0 "$RUNNER_TEMP/sums" "$RUNNER_TEMP/winget"
-          powershell -NoProfile -Command 'winget validate --manifest "$env:RUNNER_TEMP\winget"; exit $LASTEXITCODE'
+          powershell -NoProfile -Command 'winget --version; winget validate --manifest "$env:RUNNER_TEMP\winget"; exit $LASTEXITCODE'
