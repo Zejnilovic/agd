@@ -1,8 +1,11 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,5 +156,73 @@ func TestInstallsAndRemovesAKitByItsWindowsPath(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(project, skill)); !os.IsNotExist(err) {
 		t.Errorf("the skill is still there: %v", err)
+	}
+}
+
+// install.ps1 with its downloads taken from a folder. It changes the user's Path, so this runs only in CI.
+func TestInstallScriptInstallsAndUpdates(t *testing.T) {
+	if os.Getenv("CI") == "" {
+		t.Skip("it changes this user's Path")
+	}
+	exe := install(t, realAgd(t))
+	served, local := t.TempDir(), t.TempDir()
+	sums := ""
+	for _, arch := range []string{"x64", "arm64"} {
+		var data bytes.Buffer
+		archive := zip.NewWriter(&data)
+		for _, name := range []string{"agd.exe", "agd.sh"} {
+			content, err := os.ReadFile(filepath.Join(filepath.Dir(exe), name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := archive.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := file.Write(content); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := archive.Close(); err != nil {
+			t.Fatal(err)
+		}
+		name := "agd-9.9.9-windows-" + arch + ".zip"
+		sums += fmt.Sprintf("%x  %s\n", sha256.Sum256(data.Bytes()), name)
+		if err := os.WriteFile(filepath.Join(served, name), data.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("SERVED", served)
+	serve := func(sums string) {
+		if err := os.WriteFile(filepath.Join(served, "SHA256SUMS"), []byte(sums), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A function goes before a command of the same name. The script runs as the docs show it, through iex.
+	powershell := func(after string) (string, string, int) {
+		return run(t, exec.Command("powershell", "-NoProfile", "-Command", `
+function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item (Join-Path $env:SERVED ($Uri -split '/')[-1]) $OutFile -ErrorAction Stop }
+Get-Content -Raw ..\install.ps1 | Invoke-Expression
+`+after))
+	}
+	dir := filepath.Join(local, "Programs", "agd")
+
+	serve(strings.Repeat("0", 64) + "  agd-9.9.9-windows-x64.zip\n" + strings.Repeat("0", 64) + "  agd-9.9.9-windows-arm64.zip\n")
+	if _, stderr, _ := powershell(""); !strings.Contains(stderr, "checksum") {
+		t.Errorf("a wrong checksum gives %q", stderr)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("a wrong checksum installed something: %v", err)
+	}
+
+	serve(sums)
+	for range 2 { // the second time, it updates
+		out, stderr, code := powershell(`
+"on Path here: " + (agd --version)
+"times in the user's Path: " + @([Environment]::GetEnvironmentVariable("Path", "User") -split ";" -eq "$env:LOCALAPPDATA\Programs\agd").Count`)
+		if code != 0 || !strings.Contains(out, "on Path here: agd ") || !strings.Contains(out, "times in the user's Path: 1") {
+			t.Errorf("exit code %d\n%s%s", code, out, stderr)
+		}
 	}
 }

@@ -18,6 +18,7 @@ Not responsible for: the kit content itself (it lives in each source, for exampl
 
 - `bin/agd`: the whole tool. Usage comment at the top is also `agd --help` (printed by `usage()`).
 - `install.sh`: installs or updates `bin/agd` from a GitHub release into a folder on `PATH`.
+- `install.ps1`: installs or updates the Windows zip for PowerShell and CMD. It finds the version by the zip's name in the latest release's `SHA256SUMS`, so that name pattern matters, and uses no GitHub API, whose rate limit a company network shares.
 - `launcher/`: `agd.exe`, for PowerShell, CMD and the WinGet package (#20, not submitted yet, so the docs don't offer it), since WinGet takes only an `.exe`. It runs `agd.sh`, a copy of `bin/agd` next to it, with Git for Windows' bash, and holds no agd logic. `scripts/windows_zips.sh` packs both for a release. `*_windows_test.go` runs it with a real Git Bash.
 - `tests/test_agd.py`: all tests of the scripts: version and release scripts, `install.sh`, then one class per agd command area (`AgdInitTest`, `AgdUpdateTest`, ...), built on `AgdCase`.
 - `scripts/`: `bump.sh` (start a version), `release.sh` (date the changelog entry, write notes), `formula.sh` (print the Homebrew formula), `windows_zips.sh` (build `agd-<version>-windows-<x64|arm64>.zip`, with Go and zip), `winget.sh` (write the WinGet manifests from a release's `SHA256SUMS`), `action_pin.sh` (move a checkout of `Zejnilovic/agd-action` to a new agd: `agd-release` and an unreleased changelog entry raised by the agd release's level; exits 3 on an agd major, which the Release workflow skips with a warning), `close_issues.py` (close and comment on the issues a release's notes name, in Python because it reads `gh`'s JSON; the same script as in agentic-defaults and agentic-home, apart from its `HOW_TO_GET_IT` line). Run by the maintainer and the Release workflow.
@@ -54,7 +55,7 @@ flowchart LR
 - `.agd-ignore` (and the older `.agentic-defaults-ignore`): paths agd must not install or update.
 - `agd verify`'s problem lines (`problem()`), `<error|warning> <kind> <path>[:<line>] <message>`, which agd-action turns into annotations.
 - Source layout and `packs.txt` syntax.
-- The release file names `agd`, `SHA256SUMS`, `agd-<version>.tar.gz`, `agd-<version>-windows-<x64|arm64>.zip`, and the `install.sh` URL, which users copy into scripts.
+- The release file names `agd`, `SHA256SUMS`, `agd-<version>.tar.gz`, `agd-<version>-windows-<x64|arm64>.zip`, and the `install.sh` and `install.ps1` URLs, which users copy into scripts.
 
 Changing any of these needs a major version (see AGENTS.md "Contracts").
 

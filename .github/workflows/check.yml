@@ -62,7 +62,7 @@ jobs:
           exit $failed
 
   launcher:
-    # agd.exe, which starts agd from PowerShell and CMD.
+    # agd.exe, which starts agd from PowerShell and CMD, and install.ps1, which installs it.
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +88,7 @@ jobs:
         if: ${{ matrix.os == 'windows-latest' }}
         working-directory: .
         run: |
-          for arch in x64 arm64; do echo "$(printf '%064d' 0)  agd-1.0.0-windows-$arch.zip"; done > "$RUNNER_TEMP/sums"
+          # Two different ones, since WinGet warns about two zips with the same checksum.
+          printf '%064d  agd-1.0.0-windows-%s.zip\n' 1 x64 2 arm64 > "$RUNNER_TEMP/sums"
           bash scripts/winget.sh 1.0.0 "$RUNNER_TEMP/sums" "$RUNNER_TEMP/winget"
           powershell -NoProfile -Command 'winget validate --manifest "$env:RUNNER_TEMP\winget"; exit $LASTEXITCODE'

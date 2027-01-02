@@ -22,6 +22,16 @@ agd is one bash script. It needs bash 3.2 or newer and git: macOS and Linux have
 
     It puts the latest release in `~/.local/bin`, and tells you when that folder isn't on your `PATH`. Run it again to update. [What it does](#the-install-script).
 
+=== "PowerShell"
+
+    On Windows, for PowerShell and CMD ([experimental](#powershell-and-cmd)), with Git for Windows installed:
+
+    ```powershell
+    irm https://raw.githubusercontent.com/Zejnilovic/agd/main/install.ps1 | iex
+    ```
+
+    Run it again to update. [What it does](#powershell-and-cmd).
+
 === "By hand"
 
     Download the script from the latest release, into a folder on your `PATH`, and make it executable:
@@ -132,13 +142,32 @@ Run agd in Git Bash, which comes with [Git for Windows](https://git-scm.com/down
 
 ### PowerShell and CMD
 
-From 0.6.0 on, each release also has `agd.exe`, which runs agd from PowerShell and CMD with the Git Bash of Git for Windows, so you don't open Git Bash yourself. Git for Windows must be installed.
+From 0.6.0 on, agd also runs from PowerShell and CMD, as part of the same experiment. You need [Git for Windows](https://git-scm.com/download/win), because agd runs in its Git Bash, but you don't open Git Bash yourself. In PowerShell, run:
 
-1. Download `agd-<version>-windows-x64.zip`, or `-arm64.zip` for an ARM computer, from the [latest release](https://github.com/Zejnilovic/agd/releases/latest).
-2. Unpack it into a folder of its own, for example `%LOCALAPPDATA%\Programs\agd`. Keep `agd.exe` and `agd.sh` together: the second is agd itself.
-3. Add that folder to your `Path`, under **Edit environment variables for your account** in Windows' settings, and open a new terminal.
+```powershell
+irm https://raw.githubusercontent.com/Zejnilovic/agd/main/install.ps1 | iex
+```
 
-`agd.exe` isn't signed, so Windows may warn about it. [Check the download](#check-a-download) to see that this repository built it. To update agd, unpack a newer zip over the old one.
+[`install.ps1`](https://github.com/Zejnilovic/agd/blob/main/install.ps1) downloads the latest release's zip for your computer, x64 or ARM, checks it against the release's `SHA256SUMS`, unpacks it into `%LOCALAPPDATA%\Programs\agd`, and adds that folder to your `Path`. It needs no administrator rights. agd works at once in that PowerShell window; terminals that were already open need to be opened again. To update agd, run the same line again.
+
+??? note "The whole script"
+
+    ```powershell
+    --8<-- "install.ps1"
+    ```
+
+To install it by hand instead, download `agd-<version>-windows-x64.zip`, or `-arm64.zip` for an ARM computer, from the [latest release](https://github.com/Zejnilovic/agd/releases/latest), unpack it into a folder of its own, and add that folder to your `Path`. Keep `agd.exe` and `agd.sh` together: the second is agd itself, and the first starts it.
+
+`agd.exe` isn't signed, so Windows or a virus scanner may warn about it. [Check the download](#check-a-download) to see that this repository built it.
+
+Then try it in a project you have committed:
+
+```powershell
+agd --version
+agd init
+```
+
+agd's questions, such as which packs to install, are the part that no test covers on Windows. If something looks wrong, [report it](https://github.com/Zejnilovic/agd/issues) with what you ran, what you saw, and your terminal (PowerShell, CMD or Windows Terminal).
 
 ## Uninstall
 
@@ -147,6 +176,13 @@ Remove the script, and the cache of sources agd keeps:
 ```bash
 rm ~/.local/bin/agd        # or: brew uninstall agd
 rm -rf ~/.cache/agd
+```
+
+If you installed it for PowerShell and CMD, remove its folder in PowerShell, and the cache with it. Then take `%LOCALAPPDATA%\Programs\agd` out of your `Path`, under **Edit environment variables for your account** in Windows' settings:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\agd"
+Remove-Item -Recurse -Force "$HOME\.cache\agd"
 ```
 
 Projects keep the files agd installed. To stop managing them with agd too, delete the project's `.agd.lock`; its files are then plain project files.

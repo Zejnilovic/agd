@@ -261,6 +261,11 @@ jobs:
       - name: Run it in CMD
         shell: cmd
         run: agd --version | findstr /c:"agd %VERSION%"
+      - name: Install with install.ps1
+        shell: powershell
+        run: |
+          irm https://raw.githubusercontent.com/Zejnilovic/agd/main/install.ps1 | iex
+          if ((& "$env:LOCALAPPDATA\Programs\agd\agd.exe" --version) -ne "agd $env:VERSION") { throw "install.ps1 didn't install agd $env:VERSION" }
 
   winget:
     # Opens the pull request for the new version in microsoft/winget-pkgs.
