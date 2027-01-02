@@ -70,7 +70,7 @@ No Makefile yet; these are the real commands under the standard names.
 - `make test`: `python3 -m unittest discover -s tests` (one test: `python3 -m unittest tests.test_agd.<Class>.<test>`), and for a change in `launcher/` also `go -C launcher test ./...`, which off Windows runs only the tests that need no Git Bash
 - `make lint`: `for script in bin/agd install.sh scripts/*.sh; do bash -n "$script" || exit 1; done`, and for `launcher/` also `gofmt -l launcher` (prints nothing when fine) and `GOOS=windows go -C launcher vet ./...`
 - `make format`: none
-- `make check`: lint, test and build, as CI runs them on Linux and macOS (`.github/workflows/check.yml`)
+- `make check`: lint, test and build, as CI runs them on Linux and macOS, and the tests on Windows (`.github/workflows/check.yml`)
 
 ### Git
 

@@ -126,7 +126,7 @@ On success it ends with `✓ Verification succeeded!` and names `.github/workflo
 
 !!! warning "Experimental"
 
-    agd's tests run on Linux and macOS, not on Windows. Each release is only checked to install and start in Git Bash, so other commands may misbehave there. Commit your project before you run agd, review its changes with `git diff`, and [report what breaks](https://github.com/Zejnilovic/agd/issues). WSL is Linux, so this doesn't apply there.
+    agd's tests run in Git Bash on every change, except those of its questions in a terminal, such as which packs to install, so something may still misbehave there. Commit your project before you run agd, review its changes with `git diff`, and [report what breaks](https://github.com/Zejnilovic/agd/issues). WSL is Linux, so this doesn't apply there.
 
 Run agd in Git Bash, which comes with [Git for Windows](https://git-scm.com/download/win), or in WSL. Install it there with the install script, by hand, or from a clone. In Git Bash, add `~/.local/bin` to the `PATH` in `~/.bashrc` as [shown above](#put-agd-on-your-path).
 

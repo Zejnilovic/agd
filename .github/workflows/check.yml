@@ -22,3 +22,64 @@ jobs:
         run: for script in bin/agd install.sh scripts/*.sh; do bash -n "$script" || exit 1; done
       - name: Tests
         run: python3 -m unittest discover -s tests -v
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Versions
+        run: |
+          bash --version | head -1
+          git --version
+          python --version
+      - name: Syntax
+        run: for script in bin/agd install.sh scripts/*.sh; do bash -n "$script" || exit 1; done
+      - name: Tests
+        # The classes that test agd and install.sh, in Git Bash, four at a time, since starting programs is slow on
+        # Windows. The others test the release scripts, which run only on Linux.
+        run: |
+          logs=$RUNNER_TEMP/logs
+          mkdir "$logs"
+          export logs
+          sed -n -E 's/^class (Agd[A-Za-z]*Test|InstallTest)\(.*/\1/p' tests/test_agd.py | tr -d '\r' >"$logs/classes"
+          xargs -P 4 -I{} sh -c 'python -m unittest -v tests.test_agd.{} >"$logs/{}.log" 2>&1; echo $? >"$logs/{}.code"' <"$logs/classes"
+          failed=0
+          echo "| Tests | Result |" >>"$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >>"$GITHUB_STEP_SUMMARY"
+          while read -r class; do
+            echo "::group::$class: $(tail -1 "$logs/$class.log")"
+            cat "$logs/$class.log"
+            echo "::endgroup::"
+            echo "| $class | $(grep '^Ran ' "$logs/$class.log"): $(tail -1 "$logs/$class.log") |" >>"$GITHUB_STEP_SUMMARY"
+            [ "$(cat "$logs/$class.code")" = 0 ] || failed=1
+          done <"$logs/classes"
+          exit $failed
+
+  launcher:
+    # agd.exe, which starts agd from PowerShell and CMD.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: launcher
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Vet
+        run: go vet ./...
+      - name: Tests
+        run: go test -v ./...
